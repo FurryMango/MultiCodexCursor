@@ -22,3 +22,21 @@ description: Windows 桌面界面操作首选。用户要求控制应用、点�
 5. 无论成功或失败，都释放本次任务持有的绑定，调用 `bind` 并传原 agent_id、hwnd=0、pid=0，用户要求保留时除外。
 
 后台消息不一定被应用接受。优先尝试其他不抢鼠标的可用方式。如果必须切换到会移动真实指针的工具，说明影响并先征得同意，用户已指定或授权时无需重复询问。
+
+## 0.9.0 扩展接口
+
+先检查当前连接的工具定义。旧版仍可使用上述基础流程。新版的状态和控件操作遵循以下顺序。
+
+- 可用 list_apps 定位应用。仅在用户要求打开时使用 launch_app，应用可能自行激活。最小化窗口先绑定再用 window_action restore，重新核对尺寸。弹窗用 get_related_windows 查找和显式绑定。
+- 优先 get_window_state 或 find_element。用最新 state_id、element_id 调用 get_text、invoke_element、perform_secondary_action、set_value。页面变化后重新观察。遇到密码及敏感输入请停下交给用户处理。截图只自动遮挡 UIA 能识别的密码框。
+- 坐标按原始客户区像素传入。缩放或裁剪后用 origin 和 client_per_pixel 换算。pointer 预览不会投递，明确操作再指定 action。通用组合键不可保证；原生 Edit 的复制剪切粘贴使用该代理的私有文本缓冲，不读取用户剪贴板。
+- 副作用操作使用独立 request_id，必要时携带 verify 条件并检查 matched。超时或失败不能盲目重放。用 wait_for 等待 UI 稳定。用户暂停后不要自动 resume，全局 pause/resume 仅在用户明确要求时使用。
+- 只有用户明确同意采集目标进程树的播放音频时才用 capture_audio。它可能包含其他标签页的音频。不要用它录制无关应用。
+
+## 1.0.0 本地计划
+
+- 仅在当前 MCP 确实列出 execute_plan、inspect_frame 和 performance 时使用。短而明确的同窗口操作可合并到一次 execute_plan 中。确认已绑定的窗口、用户意图和最新画面，传 agent_id、唯一 request_id，优先用 state_id 和 require 验证前提。坐标或内容不确定时先观察。不可用计划扩大用户授权。
+- steps 每项用 action 字段。输入步骤用 x/y 或唯一 selector。activate 先检查 UIA Invoke 支持，缺失时才按校验过的控件中心点击。wait_for 和 if 使用嵌套 condition 对象，if 的 then 和 else 是步骤数组。verify 在投递后检查，retries 只给读取条件。可在末尾放 screenshot。工具只报告投递的动作还要检查最终效果。
+- 流程可能弹出对话框、需要登录、可能提交敏感内容或造成不可逆操作时，应在相应步骤前拆开计划并按用户授权处理。遇到 isError、ok=false、用户介入或画面失效，先核验已完成的步骤，禁止整段重放或自动恢复。计划不会切换绑定。仅解绑自己的通道。
+- 画面变化用 inspect_frame 的 region、since 和 include_image。若 reset=true，按新基线处理。纯画布可用 image_equals + baseline=frame_id 验证同区域，或用 image_changed、image_stable 和 animation_finished 等待。需要文字时先用 UIA，再按需对小区域启用 ocr=true。画面和文字都可能含隐私。仅在明确授权范围内采样，保持默认密码遮挡。
+- speed 默认为 smooth，fast 或 instant 可缩短动画和拖动间隔。performance 仅统计当前代理的本地耗时。它无法反映网络、模型推理或网页是否完成。始终保留后台输入及真实鼠标键盘保护。

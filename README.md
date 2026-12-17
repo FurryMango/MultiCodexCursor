@@ -1,6 +1,6 @@
-# MultiCodexCursor 0.4.0
+# MultiCodexCursor 1.0.0
 
-**简体中文** · [English](README.en.md) · [下载 Windows x64 一键部署包](https://github.com/FurryMango/MultiCodexCursor/releases/download/v0.4.0/MultiCodexCursor-0.4.0-Setup.zip)
+**简体中文** · [English](README.en.md) · [下载 v1.0.0 一键部署包](https://github.com/FurryMango/MultiCodexCursor/releases/download/v1.0.0/MultiCodexCursor-1.0.0-Setup.zip)
 
 Windows x64 的后台窗口操作服务，使用 C++17、Win32、GDI+ 和 MCP stdio。让 Codex 在指定窗口中点击、拖动、输入、读取控件并验证结果，同时尽量让你继续使用真实鼠标。不同代理可以并行操作不同窗口。
 
@@ -66,7 +66,89 @@ codex mcp get multi-codex-cursor --json
 | pointer | `{"agent_id":"worker_a","x":100,"y":80,"click":false}` |
 | bind 解绑 | `{"agent_id":"worker_a","hwnd":0,"pid":0}` |
 
-## 10 个 MCP 工具
+## 1.0.0 后台执行和画面分析
+
+当前共 28 个 MCP 工具。新增的三个工具都在本机运行，无需额外的模型或 API 密钥。每条代理通道仍然独占一个窗口，同一条通道按顺序执行不同请求。不同通道并行运行。服务最多保留 16 条活动通道，每条最多排队 64 个请求。
+
+| 工具 | 用途 |
+| --- | --- |
+| `execute_plan` | 一次提交同一窗口内的多步操作，支持前置条件、分支、观察重试和操作后验证。失败时立即停止。 |
+| `inspect_frame` | 只对绑定窗口做局部变化检测、RGB 取样、模板匹配和 Windows OCR。默认返回 JSON，可附加变化区域 PNG。 |
+| `performance` | 查看本通道的排队、请求、投递、捕获、遮挡检查、编码、UIA、等待、比对和 OCR 耗时，以及会话创建、缓存命中和计划中止次数。只列出实际使用的阶段。计时可重叠，不包含模型、网络和外部客户端耗时。 |
+
+### 批量执行
+
+先绑定并观察窗口。以下是 `execute_plan` 的参数示例。示例中的控件 ID 需要按实际界面替换。真实操作前确认已获授权，使用新的 request_id。
+
+```json
+{
+  "agent_id": "main",
+  "request_id": "check-001",
+  "speed": "fast",
+  "timeout_ms": 8000,
+  "steps": [
+    {
+      "action": "if",
+      "condition": {"condition": "element_exists", "automation_id": "expandDetails"},
+      "then": [
+        {
+          "action": "activate",
+          "selector": {"automation_id": "expandDetails"},
+          "verify": {"condition": "element_exists", "automation_id": "details", "timeout_ms": 2000}
+        }
+      ],
+      "else": [{"action": "stop"}]
+    },
+    {
+      "action": "wait_for",
+      "condition": {"condition": "image_stable", "stable_ms": 200, "timeout_ms": 1200},
+      "retries": 1
+    },
+    {"action": "screenshot", "max_width": 800}
+  ]
+}
+```
+
+- 每个计划最多 64 步，包含未命中的分支，最多嵌套 3 层 `if`。默认超时 30 秒，最长 60 秒。同步系统调用可能延迟中止。可传最新 `state_id` 检查初始布局。纯画布可在步骤的 `require` 中使用 `image_equals`，传同一区域的 `baseline` 和短超时。
+- 输入动作支持 `click`、`double_click`、`move`、`hover`、`scroll`、`drag`、`key`、`type_text`。指定 x/y 或唯一 selector。计划内 key 只支持单个非修饰键。控件动作 `invoke_element`、`set_value` 和 `activate` 需要 selector。后者用于操作控件，先判断是否支持 UIA Invoke，否则按重新校验过的控件中心点击。调用失败不会自动再点一次。查找范围受 max_nodes 限制，匹配不唯一或树不完整时会停止。
+- `if` 和 `wait_for` 使用嵌套的 condition 对象。`if` 默认检查一次，显式 timeout_ms 可等待。输入前的 `require`、输入后的 `verify` 也使用相同条件格式。retries 只用于前置条件、分支或等待，最多额外检查 3 次。投递操作和 verify 都不会重新执行。变化条件会在操作前建立基线。预期的标题切换应使用 title_changed 或 title_contains 验证。
+- 支持 `delay`（duration_ms 1–5000）、`stop`、`inspect_frame` 和顶层最后一步的 `screenshot`。无法在计划内启动程序、更换绑定、执行任意代码或采集音频。
+- 检测到用户介入、绑定失效、意外标题变化或相关弹窗时停止后续输入。弹窗检查覆盖所属窗口和可识别的菜单，应用内部浮层仍需用条件判断。出错查看 isError、error、stopped_at 和步骤结果。已发出的输入无法回滚，重新观察后再决定下一步。取消通知仅针对对应的 MCP 请求。
+- `bind` 可设置 speed，pointer、scroll、drag、execute_plan 可临时覆盖。`smooth` 为默认动画，`fast` 更短，`instant` 直接到达。动画由独立线程绘制，不再让点击固定等待 225 毫秒。速度还控制拖动与连续点击间隔。高频绘制会合并，目标程序可能丢弃过快的输入。
+
+### 视频帧、识别与等待
+
+- 首次需要 WGC 时为每个绑定建立独立会话。复用 D3D11 设备、帧池和暂存纹理，保留最新帧。静态窗口可能不产生新帧。检查 sequence、cached、frame_age_ms。解绑释放会话、模板和变化基线。空闲检查发现暂停、隐藏或最小化时会停止流。图像只在本地处理，工具响应按请求返回。
+- `inspect_frame` 的 region 使用原始客户区像素。保存 frame_id 后，在下一次对同一区域调用时传 since 和 include_image=true，返回所有变化的 16 像素方块的外接矩形。未变化时省略 PNG。基线失效或区域改变时 reset=true，返回整个所选区域。points 最多 256 个 x/y 对象，rgb 与输入顺序相同。
+- save_template=true 将选区保存为本代理的原比例模板，最大 512×512，保留最近四个。用 template_id 在指定区域内匹配，tolerance 是每个 RGB 通道容差，范围 0–64。搜索超出比较上限时缩小范围。ocr=true 可传 language，如 en-US 或 zh-Hans-CN。需安装相应 Windows OCR 语言包。结果包含文本和客户区行框。识别错误、颜色和 DPI 变化都可能导致误判。
+- 新增 `title_contains`、`text_contains`、`popup_appears`、`image_equals`、`template_present`、`ocr_contains`、`motion`、`image_stable` 和 `animation_finished`。motion 在指定区域累计看到 min_changes 次变化时匹配，默认 2 次。animation_finished 要求先变化再保持稳定。动画检测只判断画面变化，无法证明业务加载成功。优先选取小区域，避开时钟、广告和闪烁光标。
+- 等待采用 WinEvent、UIA 订阅和新帧通知，配合超时与轮询兜底。可查看 event_wakes、checks 和 uia_subscribed。视觉等待和识别均启用 UIA 密码框遮挡，自绘界面仍可能含敏感信息。
+
+## 0.9.0 新增能力
+
+保留 0.4.0 的十个工具名。运行时用 `tools/list` 获取参数定义。每个请求使用独立代理 ID，坐标始终按原始客户区像素计算。
+
+| 新工具 | 用法 |
+| --- | --- |
+| `list_apps`、`launch_app` | 按 query 检索 AppsFolder。使用返回的 app_id 或完整 EXE 路径作为 app 参数。启动次数与最近时间只统计本服务发出的启动请求。running 为 null 表示无法匹配可见窗口。启动时请求不激活，第三方程序可能改变焦点。 |
+| `window_action` | inspect、restore、minimize、maximize、move、resize、close。maximize 使用无激活的工作区铺满。close 要求 confirm=true。恢复或调整大小后检查 valid 并按需重绑。 |
+| `get_related_windows` | 查找同进程所属对话框和菜单。使用返回的句柄和 PID 显式绑定；保留父窗口信息用于返回。 |
+| `get_window_state` | 同一请求返回状态、UIA 树、焦点、选区、文档文本及截图，可用 include_text、include_ui_tree、include_screenshot 控制。include_related 可追加同进程关联窗口图像。各项按序采样，画面仍可能变化。 |
+| `find_element`、`get_text` | 按 name、contains、automation_id、control_type 或 control_type_id 搜索。offset 和 limit 在扫描结果中分页，max_nodes 默认 150、上限 500。selection_only 读取选中文本。 |
+| `invoke_element`、`perform_secondary_action` | 使用控件支持的 invoke、toggle、expand、collapse、select、add_to_selection、remove_from_selection 或 scroll_into_view。 |
+| `set_value` | 用 UIA ValuePattern 替换可写值。控件操作携带最新的 state_id 和 element_id。 |
+| `wait_for` | 支持 element_exists、element_disappears、window_appears、window_closed、title_changed、text_changed、image_changed 和 ui_stable。默认 5 秒，最长 60 秒；单次系统调用可能更久。 |
+| `pause`、`resume` | 持续暂停或恢复本绑定。all=true 控制同一桌面会话的新版服务进程。托盘菜单也可暂停、恢复、释放绑定。暂停无法撤回已经投递的操作。 |
+| `list_agents` | 当前服务的绑定、进程工作集、累计 CPU 时间和同路径其他进程的可见绑定信息。 |
+| `capture_audio` | 仅在用户明确同意时传 confirm=true，duration_ms 取 100–10000。采集所绑定进程及其子进程的播放音频，返回 WAV。范围可能包含同进程其他标签页。无麦克风和全系统录音回退。 |
+
+**状态与重试**　使用最新观察返回的 state_id 校验窗口与控件布局。元素索引仅对该次观察有效。变更操作可传 request_id，本通道存活期间缓存最近 128 个请求标识，重复请求会被拒绝。可附加 `"verify":{"condition":"element_exists","name":"完成"}`，检查 verification.matched。超时、错误或页面变化后先重新观察，不自动重发。状态检查无法保证识别纯画布变化。
+
+**截图**　backend 支持 auto、wgc、print。auto 优先使用 WGC，失败或画面纯色时尝试 PrintWindow。region 指定 x、y、width、height，max_width 等比例缩小。metadata=true 时先返回元数据，使用 origin 加上截图坐标乘 client_per_pixel 还原输入坐标。默认尝试遮盖 UIA 标注的密码控件，不能识别所有敏感信息。只在可信界面上截图。
+
+**输入隔离**　绑定可加 task、六位 RGB color 和 tray。pointer 支持 preview、move、hover、click、double_click、down、up；button 取 left、right、middle，click_count 取 1–5。按下后空闲 5 秒会尝试释放。拖动可传 path 数组。scroll 的 axis 支持 horizontal。key 支持字母、数字、F1–F12 和原有命名键。原生 Edit 的 Ctrl+A/Z/C/X/V 走编辑命令，复制粘贴仅使用当前代理的私有缓冲区。其他组合键需匹配应用已启用的原生菜单快捷键。没有安全映射时会拒绝，不使用全局键鼠注入。后台窗口、控件提供程序和第三方应用仍可能改变焦点或忽略请求。
+
+## 基础工具与兼容参数
 
 先调用 windows 找到用户指定的窗口，用 hwnd 和 pid 绑定。用 status 确认 valid，再查看 screenshot 或 get_ui_tree。所有坐标均为客户区左上角起算的像素。操作后重新截图或读树验证。posted 仅表示已投递消息，无法保证应用处理。窗口尺寸变化需重新绑定。
 
@@ -75,15 +157,15 @@ codex mcp get multi-codex-cursor --json
 | windows | 返回可见窗口的标题、句柄、进程和尺寸 |
 | bind | hwnd、pid 同时为 0 时解绑 |
 | status | 返回服务版本、进程、绑定和有效状态、客户区尺寸、是否前台、agent_id、paused、cursor_visible 和 indicator_visible |
-| screenshot | PrintWindow 捕获绑定窗口客户区，直接返回 MCP PNG 图像，最多 2400 万像素，编码后最多 16 MiB |
-| get_ui_tree | Windows UI Automation 控件视图，rect 为 x,y,宽,高，最多 150 个节点，根深度 0，最深 10 层 |
+| screenshot | WGC 或 PrintWindow 捕获绑定窗口客户区，直接返回 MCP PNG 图像，最多 2400 万像素，编码后最多 16 MiB |
+| get_ui_tree | Windows UI Automation 控件视图，rect 为 x,y,宽,高，默认 150 个节点，最多 500 个，根深度 0，最深 10 层 |
 | pointer | x,y 平滑移动副光标，静止 2.6 秒后用 350 ms 淡出，click=true 时另投递左键点击 |
 | scroll | x,y,steps 滚轮，正数向上、负数向下，1 到 100 格 |
-| drag | x,y,to_x,to_y，向起点控件投递左键拖动，steps 可选 1 到 100，默认 16，每步约 10 ms |
+| drag | x,y,to_x,to_y，向起点控件投递左键拖动，steps 可选 1 到 100，默认 16，smooth 每步约 10 ms |
 | type_text | x,y,text 向该点 Unicode 控件投递 WM_CHAR，最多 1024 个 UTF-16 单元，不主动聚焦或清空 |
 | key | x,y,key 单键按下与释放，支持 enter/tab/escape/backspace/space/delete/home/end/left/right/up/down/pageup/pagedown |
 
-仅在可信会话使用。工具可以重新绑定，窗口标题、截图和控件树可能包含隐私信息。遮挡无法阻止操作下层窗口。应用可自行激活、捕获鼠标或忽略输入。操作可能部分完成，不要盲目重试。GPU、自绘、游戏、管理员窗口可能返回空白图像、不完整的控件树或忽略消息。截图不会退回桌面截图。目标卡死时同步截图或 UI Automation 可能等待。最小化窗口不受支持。
+仅在可信会话使用。工具可以重新绑定，窗口标题、截图和控件树可能包含隐私信息。遮挡无法阻止操作下层窗口。应用可自行激活、捕获鼠标或忽略输入。操作可能部分完成，不要盲目重试。GPU、自绘、游戏、管理员窗口可能返回空白图像、不完整的控件树或忽略消息。截图不会退回桌面截图。目标卡死时同步截图或 UI Automation 可能等待。最小化的窗口需先恢复。
 
 ## 绑定提示和输入保护
 
@@ -91,7 +173,7 @@ codex mcp get multi-codex-cursor --json
 
 键盘按前台窗口判断，鼠标按捕获窗口优先、其次按指针下的窗口判断。子控件归属于所属顶层窗口。同一程序的其他顶层窗口独立判断。其他窗口按 Esc、Shift、鼠标按键或切换前台不会单独触发暂停。悬停不暂停。绑定窗口的按键、鼠标按键和滚轮触发保护，按住期间和最后一次相关输入后约 350 毫秒暂停。操作命中保护时立即返回错误，不自动重放。截图、读树、状态查询和仅预览仍可用。已投递操作可能部分完成，重试前应检查界面。
 
-绑定时通过 Windows Raw Input 接收输入通知，键盘只检查设备类型和前台窗口，不读取键值负载。仅在内存记录最近的相关输入时间，不保存输入内容。按住状态另用 GetAsyncKeyState 检查。解绑时注销。判断依赖系统当时报告的窗口和捕获状态，特殊输入模式或快速切换时可能有偏差。
+绑定时通过 Windows Raw Input 接收输入通知，键盘只检查设备类型和前台窗口，不读取键值负载。仅在内存记录最近的相关输入时间和介入次数，不保存输入内容。按住状态另用 GetAsyncKeyState 检查。解绑时注销。判断依赖系统当时报告的窗口和捕获状态，特殊输入模式或快速切换时可能有偏差。
 
 ## 光标贴图
 
@@ -102,6 +184,11 @@ codex mcp get multi-codex-cursor --json
 | 路径 | 维护内容 |
 | --- | --- |
 | `src/main.cpp` | MCP 工具定义、请求分发、代理队列和鼠标贴图 |
+| `src/accessibility.hpp`、`src/state.hpp` | UIA 操作、状态校验与请求去重 |
+| `src/plan.hpp`、`src/wait.hpp`、`src/events.hpp` | 执行计划、条件与事件订阅 |
+| `src/vision.hpp`、`src/ocr.hpp`、`src/runtime.hpp` | 画面分析、OCR、通道状态与计时 |
+| `src/windows.hpp`、`src/tools.hpp` | 应用与窗口管理、工具参数定义 |
+| `src/wgc.hpp`、`src/audio.hpp`、`src/pointer.hpp` | 图像捕获、进程音频和扩展键鼠操作 |
 | `src/session.hpp` | 窗口绑定、输入保护、边框和光标动画 |
 | `src/input.hpp`、`src/inspect.hpp` | 窗口消息、状态、截图和 UI Automation |
 | `bin/` | 正式程序、透明贴图、热点配置。注册路径和部署脚本依赖此目录 |
@@ -124,10 +211,11 @@ $py = (Resolve-Path .\.venv\Scripts\python.exe).Path
 & $py -m pip install -r tests/requirements.txt
 cmake -S . -B build/check -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DPython3_EXECUTABLE=$py"
 cmake --build build/check --parallel 3
+$env:MCC_TEST_OCR = "1"   # 可选，需 Windows 英语（美国）OCR 语言包。
 ctest --test-dir build/check --output-on-failure
 ```
 
-这套命令会测试 `build/check/bin/Release/MultiCodexCursor.exe`，保留已安装的服务。四项测试分别覆盖边框渲染、输入保护、10 个 MCP 工具和三窗口并行操作。预览图写入 `build/check/preview.png`。集成测试仅创建临时窗口，第三方应用的实际响应需另行验证。
+这套命令会测试 `build/check/bin/Release/MultiCodexCursor.exe`，保留已安装的服务。七组测试覆盖渲染、输入保护、代理生命周期、临时应用、基础 MCP、多窗口和高级工具。预览图写入 `build/check/preview.png`。集成测试仅创建临时窗口，第三方应用的实际响应需另行验证。
 
 也可以独立测试正式程序。省略 EXE 参数时两个脚本均默认使用项目的 bin 目录。
 

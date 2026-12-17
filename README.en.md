@@ -1,6 +1,6 @@
-# MultiCodexCursor 0.4.0
+# MultiCodexCursor 1.0.0
 
-[简体中文](README.md) · **English** · [Download the Windows x64 setup ZIP](https://github.com/FurryMango/MultiCodexCursor/releases/download/v0.4.0/MultiCodexCursor-0.4.0-Setup.zip)
+[简体中文](README.md) · **English** · [Download the v1.0.0 setup ZIP](https://github.com/FurryMango/MultiCodexCursor/releases/download/v1.0.0/MultiCodexCursor-1.0.0-Setup.zip)
 
 MultiCodexCursor lets Codex inspect and operate Windows apps while you keep using your mouse. Each agent gets a virtual pointer and can work in its own window. The C++17 server uses Win32 window messages, GDI+ overlays and MCP over stdio. Apps may still take focus or ignore background input.
 
@@ -66,7 +66,89 @@ Only one agent may bind a given top-level window. Rebinding releases the previou
 | pointer | `{"agent_id":"worker_a","x":100,"y":80,"click":false}` |
 | bind to release | `{"agent_id":"worker_a","hwnd":0,"pid":0}` |
 
-## MCP tools
+## Local execution and frame analysis in 1.0.0
+
+The server exposes 28 MCP tools. The three additions below run locally without another model or API key. One agent owns one window at a time. Requests run sequentially for that agent and concurrently across agents. A server supports up to 16 active agents and 64 queued requests per agent.
+
+| Tool | Purpose |
+| --- | --- |
+| `execute_plan` | Run a bounded sequence in the current window, with conditions, branches, retries for observations and post-action verification. Stop on error. |
+| `inspect_frame` | Compare regions, sample RGB values, match templates or run Windows OCR locally. Returns JSON and an optional PNG of the changed area. |
+| `performance` | Read per-agent timings for queued work, requests, dispatch, capture, masking, encoding, UIA, waits, comparisons and OCR. Includes session, cache and plan counters. Timings can overlap. Only used stages appear. Network, model and external client times are outside this measurement. |
+
+### Run an action plan
+
+Bind and inspect the intended target first. This example shows arguments for `execute_plan`. Replace the sample IDs with the actual control IDs. Confirm the actions are authorized and supply a new request_id.
+
+```json
+{
+  "agent_id": "main",
+  "request_id": "check-001",
+  "speed": "fast",
+  "timeout_ms": 8000,
+  "steps": [
+    {
+      "action": "if",
+      "condition": {"condition": "element_exists", "automation_id": "expandDetails"},
+      "then": [
+        {
+          "action": "activate",
+          "selector": {"automation_id": "expandDetails"},
+          "verify": {"condition": "element_exists", "automation_id": "details", "timeout_ms": 2000}
+        }
+      ],
+      "else": [{"action": "stop"}]
+    },
+    {
+      "action": "wait_for",
+      "condition": {"condition": "image_stable", "stable_ms": 200, "timeout_ms": 1200},
+      "retries": 1
+    },
+    {"action": "screenshot", "max_width": 800}
+  ]
+}
+```
+
+- Each plan allows 64 steps including all branches, up to three nested `if` levels and a 30 second default deadline (60 seconds maximum). Synchronous system calls can delay interruption. Pass a fresh `state_id` to check the initial layout. For canvases, use `image_equals` in a step's `require` with a matching region, a frame ID in baseline and a short timeout.
+- Choose x/y or a unique selector for `click`, `double_click`, `move`, `hover`, `scroll`, `drag`, `key` and `type_text`. Plans accept individual non-modifier keys. Use a selector for `invoke_element`, `set_value` and `activate`. The last action operates a control. It prefers UIA Invoke if supported, otherwise clicks the revalidated control center. A failed invocation never triggers a second attempt. Incomplete or ambiguous selector results stop the plan. Adjust max_nodes if necessary.
+- `if` and `wait_for` take a nested condition object. An `if` checks once by default. Set timeout_ms to wait longer. Use the same condition format in `require` before an action and `verify` after it. Up to three additional retries can repeat a precondition, branch check or wait. Input and postconditions are never replayed. Change verification takes its baseline before input. Verify expected title transitions with title_changed or title_contains.
+- Other steps include `delay` (duration_ms from 1 to 5000), `stop`, `inspect_frame` and a final top-level `screenshot`. Plans cannot launch apps, bind another target, execute arbitrary code or record audio.
+- User intervention, invalid bindings, unexpected title changes and related popups stop subsequent input. Owned windows and recognizable menus are checked. In-app dialogs can still require explicit conditions. Check isError, error, stopped_at and the step results. Inspect partial effects before continuing. Cancellation notifications target the corresponding MCP request.
+- Set speed on `bind` or override it on pointer, scroll, drag and execute_plan. The default is `smooth`. Choose `fast` for shorter animation or `instant` for immediate movement. The indicator renders independently and clicks no longer wait a fixed 225 ms. Speed also controls drag and multi-click spacing. Fast visual updates may coalesce and applications can drop rapid inputs.
+
+### Capture, recognition and waits
+
+- Each binding opens its own WGC stream on demand. The D3D11 device, frame pool and staging texture are reused. The latest frame is retained. Static windows may produce no new frames. Check sequence, cached and frame_age_ms. Unbinding releases the stream, templates and visual baseline. Idle checks also close streams for paused, hidden or minimized windows. Only requested results are returned to the caller.
+- Give `inspect_frame` a region in original client pixels. Pass the last frame_id as since on the next call with the same region. Set include_image=true to get the bounding rectangle of changed 16-pixel tiles as a PNG. No PNG is returned for an unchanged frame. An expired baseline or a different region produces reset=true and a full region. Send up to 256 x/y points for rgb triples in input order.
+- save_template=true stores the selected region at native scale, up to 512×512. The last four templates belong to this binding. Specify template_id and a per-channel RGB tolerance from 0 to 64 to search. Narrow the region if the comparison limit is exceeded. Set ocr=true and optionally provide an installed Windows OCR language such as en-US or zh-Hans-CN. Text and line boxes use client coordinates. Recognition, color and DPI changes can all affect accuracy.
+- New conditions include `title_contains`, `text_contains`, `popup_appears`, `image_equals`, `template_present`, `ocr_contains`, `motion`, `image_stable` and `animation_finished`. The motion test counts min_changes visual changes (default 2). animation_finished requires motion followed by stability. This visual signal alone cannot confirm application success. Avoid clocks, ads and blinking carets in the selected region.
+- WinEvent hooks, UIA subscriptions and frame notifications wake waits, with polling as a fallback. Check event_wakes, checks and uia_subscribed. Visual waits and recognition mask UIA password fields. Custom interfaces can still expose sensitive information.
+
+## What's new in 0.9.0
+
+The original ten tool names remain available. Use `tools/list` for schemas and pass a stable agent ID on every call. All input coordinates use original client pixels.
+
+| New tools | Usage |
+| --- | --- |
+| `list_apps`, `launch_app` | Search AppsFolder by query. Pass the returned app_id or absolute EXE path as app. Counts and timestamps cover requests from this server only. Null running status means no matching visible window. Apps may activate themselves. |
+| `window_action` | inspect, restore, minimize, maximize, move, resize or close. Maximize fits the work area without requesting focus. Close requires confirm=true. Rebind if size changes invalidate the target. |
+| `get_related_windows` | Discover same-process owned dialogs and menus. Bind explicitly and keep the original handle and PID to return. |
+| `get_window_state` | Get focus, selected content, document text, UIA tree, status and PNG together. Use include_text, include_ui_tree, include_screenshot and include_related to control output. Observations are sequential. |
+| `find_element`, `get_text` | Filter by name, contains, automation_id, control_type or control_type_id. Page with offset and limit within max_nodes (150 by default, up to 500). Use selection_only to read selected text. |
+| `invoke_element`, `perform_secondary_action` | Request invoke, toggle, expand, collapse, select, add_to_selection, remove_from_selection or scroll_into_view where supported. |
+| `set_value` | Replace writable values via UIA ValuePattern. Element operations require the latest state_id and element_id. |
+| `wait_for` | Wait for element_exists, element_disappears, window_appears, window_closed, title_changed, text_changed, image_changed or ui_stable. Default 5 seconds, maximum 60 seconds. Individual OS calls may take longer. |
+| `pause`, `resume` | Persistently pause or resume a binding. all=true controls running instances of this version in the desktop session. Tray menus also support pause, resume and release. Posted input cannot be recalled. |
+| `list_agents` | List local bindings, working set, cumulative CPU time and visible bindings from other servers using the same executable. |
+| `capture_audio` | Only with user consent, pass confirm=true and duration_ms from 100 to 10000. Returns a WAV of playback for the bound process tree, which may include other tabs. No microphone or desktop-wide fallback. |
+
+**Validation.** Use the most recent state_id to check the layout. Element IDs expire with that observation. An optional request_id rejects duplicate mutations within the last 128 keys in the live agent lane. Add `"verify":{"condition":"element_exists","name":"Done"}` and check verification.matched. Inspect the UI after ambiguous outcomes. Canvas-only changes may escape layout checks.
+
+**Capture.** Choose auto, wgc or print as backend. Auto tries Windows Graphics Capture and falls back to PrintWindow on failure or a uniform image. Set region using x, y, width and height, and use max_width for proportional scaling. With metadata=true convert image coordinates to input pixels by multiplying by client_per_pixel and adding origin. Default masking covers password fields identified by UIA. Screenshots may still contain sensitive information.
+
+**Background input.** Bind accepts task, six-digit RGB color and tray. Pointer actions include preview, move, hover, click, double_click, down and up with left, right or middle buttons and click_count 1–5. An idle down automatically releases after five seconds. Drag accepts a path of waypoints and scroll supports axis=horizontal. Keys include letters, digits, F1–F12 and named keys. Native Edit controls support Ctrl+A/Z/C/X/V with an agent-private buffer. Other chords require a matching enabled native menu accelerator. Unsupported chords fail without global input injection. Target applications can still take focus or ignore input.
+
+## Original tools and compatible arguments
 
 Find the target with `windows`, bind it, check `status.valid` and inspect a screenshot or UI tree. Coordinates are pixels from the top-left of the client area. Rebind after resizing. Verify outcomes before retrying because `posted` only confirms that Windows accepted a message for delivery.
 
@@ -75,15 +157,15 @@ Find the target with `windows`, bind it, check `status.valid` and inspect a scre
 | windows | Lists visible window titles, handles, process IDs and client sizes. |
 | bind | Accepts `hwnd` and `pid`. Set both to zero to unbind. |
 | status | Reports version, process, binding, validity, size, foreground state, agent ID, pause state and cursor and indicator visibility. |
-| screenshot | Captures the client area via PrintWindow as a PNG, up to 24 million pixels and 16 MiB encoded. |
-| get_ui_tree | Reads Windows UI Automation controls, up to 150 nodes and depth 10, with the root at depth 0. Each rect contains x, y, width and height. |
+| screenshot | Captures the client area via WGC or PrintWindow as a PNG, up to 24 million pixels and 16 MiB encoded. |
+| get_ui_tree | Reads Windows UI Automation controls, 150 nodes by default, up to 500 nodes and depth 10, with the root at depth 0. Each rect contains x, y, width and height. |
 | pointer | Moves to x, y. Set `click=true` for a left click. After 2.6 seconds of inactivity the cursor fades over 350 ms. |
 | scroll | Sends 1–100 wheel steps at x, y. Positive steps scroll up and negative steps scroll down. |
-| drag | Drags from x, y to to_x, to_y on the starting control. Optional steps range from 1 to 100, default 16, about 10 ms each. |
+| drag | Drags from x, y to to_x, to_y on the starting control. Optional steps range from 1 to 100, default 16, about 10 ms each in smooth mode. |
 | type_text | Posts Unicode text at x, y via WM_CHAR, up to 1,024 UTF-16 units. It does not focus or clear the control. |
 | key | Posts one named key at x, y. Supports enter, tab, escape, backspace, space, delete, home, end, left, right, up, down, pageup and pagedown. |
 
-Use only in trusted sessions. Window titles, screenshots and UI trees can contain private data. Covered windows can still receive input. Minimized windows are unsupported. Games, elevated apps and custom or GPU-rendered controls may ignore messages or return incomplete trees or blank images. Capture never falls back to the desktop. An unresponsive app can delay synchronous capture or inspection.
+Use only in trusted sessions. Window titles, screenshots and UI trees can contain private data. Covered windows can still receive input. Restore minimized windows before sending input. Games, elevated apps and custom or GPU-rendered controls may ignore messages or return incomplete trees or blank images. Capture never falls back to the desktop. An unresponsive app can delay synchronous capture or inspection.
 
 ## Binding indicator and input protection
 
@@ -91,7 +173,7 @@ A click-through blue border fades inward. A badge shows the agent ID for named a
 
 Keyboard input belongs to the foreground window. Mouse input follows capture first, then the window beneath the pointer. Child controls count toward their top-level window. Hovering alone does not pause automation. A key, mouse button or wheel event in the bound window pauses input while held and for about 350 ms afterward. Esc in another window does not pause this one. A blocked action returns an error without automatic replay. Status, inspection and preview requests remain available. Check for partial completion before retrying.
 
-Raw Input notifications identify the device type and relevant window. The service retains the last relevant input time in memory and uses GetAsyncKeyState for held keys. It does not log typed content. Rapid window changes and unusual capture modes may affect detection.
+Raw Input notifications identify the device type and relevant window. The service retains the last relevant input time and an intervention counter in memory and uses GetAsyncKeyState for held keys. It does not log typed content. Rapid window changes and unusual capture modes may affect detection.
 
 ## Cursor image
 
@@ -102,6 +184,11 @@ Use a transparent PNG at `bin/cursor.png`, 1–256 pixels per dimension. The hot
 | Path | Responsibility |
 | --- | --- |
 | `src/main.cpp` | MCP tools, request dispatch, worker queues and pointer rendering |
+| `src/accessibility.hpp`, `src/state.hpp` | UIA patterns, snapshots and duplicate detection |
+| `src/plan.hpp`, `src/wait.hpp`, `src/events.hpp` | Execution plans, conditions and subscriptions |
+| `src/vision.hpp`, `src/ocr.hpp`, `src/runtime.hpp` | Image analysis, OCR, per-agent state and timing |
+| `src/windows.hpp`, `src/tools.hpp` | Application and window management, MCP schemas |
+| `src/wgc.hpp`, `src/audio.hpp`, `src/pointer.hpp` | Capture, process audio, pointer actions and chords |
 | `src/session.hpp` | Binding, input protection, frame and cursor animation |
 | `src/input.hpp`, `src/inspect.hpp` | Window messages, status, screenshots and UI Automation |
 | `bin/` | Registered executable, PNG and hotspot configuration |
@@ -124,10 +211,11 @@ $py = (Resolve-Path .\.venv\Scripts\python.exe).Path
 & $py -m pip install -r tests/requirements.txt
 cmake -S . -B build/check -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DPython3_EXECUTABLE=$py"
 cmake --build build/check --parallel 3
+$env:MCC_TEST_OCR = "1"   # Optional. Requires the en-US Windows OCR pack.
 ctest --test-dir build/check --output-on-failure
 ```
 
-The suite tests `build/check/bin/Release/MultiCodexCursor.exe` without replacing the installed server. It covers rendering, input routing, all ten tools and concurrent operation in three temporary windows. See `build/check/preview.png` for the frame preview. Test individual third-party applications separately.
+The suite tests `build/check/bin/Release/MultiCodexCursor.exe` without replacing the installed server. It covers rendering, input routing, worker lifetimes, advanced tools and concurrent operation in three temporary windows. See `build/check/preview.png` for the frame preview. Test individual third-party applications separately.
 
 To test the installed binary directly, omit the optional executable path.
 
