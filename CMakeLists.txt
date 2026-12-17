@@ -1,0 +1,47 @@
+cmake_minimum_required(VERSION 3.16)
+project(MultiCodexCursor LANGUAGES CXX)
+
+function(mcc_target name source)
+  add_executable(${name} ${source})
+  target_compile_features(${name} PRIVATE cxx_std_17)
+  target_include_directories(${name} PRIVATE third_party)
+  target_link_libraries(${name} PRIVATE user32 gdi32 gdiplus crypt32 ole32 oleaut32 uuid dwmapi)
+  if(MINGW)
+    target_link_options(${name} PRIVATE -static)
+  endif()
+endfunction()
+
+mcc_target(MultiCodexCursor src/main.cpp)
+set(asset_dir "${CMAKE_CURRENT_BINARY_DIR}/bin/$<CONFIG>")
+set_target_properties(MultiCodexCursor PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${asset_dir}")
+add_custom_target(cursor_assets
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${asset_dir}"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different
+          "${CMAKE_CURRENT_SOURCE_DIR}/bin/cursor.png"
+          "${CMAKE_CURRENT_SOURCE_DIR}/bin/cursor.ini"
+          "${asset_dir}"
+  VERBATIM)
+add_dependencies(MultiCodexCursor cursor_assets)
+
+option(BUILD_TESTING "Build native tests and run Windows MCP integration tests" OFF)
+if(BUILD_TESTING)
+  enable_testing()
+  find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+  foreach(test IN ITEMS frame routing)
+    mcc_target(test_${test} tests/test_${test}.cpp)
+    # These tests use assert even in Release builds.
+    if(MSVC)
+      target_compile_options(test_${test} PRIVATE /UNDEBUG)
+    else()
+      target_compile_options(test_${test} PRIVATE -UNDEBUG)
+    endif()
+    add_test(NAME ${test} COMMAND test_${test})
+  endforeach()
+  target_link_libraries(test_frame PRIVATE msimg32)
+  foreach(test IN ITEMS mcp multi)
+    add_test(NAME ${test} COMMAND Python3::Interpreter -B
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_${test}.py" "$<TARGET_FILE:MultiCodexCursor>")
+    set_tests_properties(${test} PROPERTIES RUN_SERIAL TRUE TIMEOUT 60)
+  endforeach()
+endif()
+
