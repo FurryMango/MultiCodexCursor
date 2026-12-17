@@ -191,7 +191,7 @@ struct Stream {
             if(!download(frame.Get()))return false;
         }
         cached=!frame;
-        memcpy(out,pixels.data(),pixels.size());
+        if(out)memcpy(out,pixels.data(),pixels.size()); // sparse sampling reads the lane buffer directly
         return true;
     }
 };
