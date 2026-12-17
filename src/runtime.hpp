@@ -1,0 +1,58 @@
+#pragma once
+// Bound to a lane, never shared between agents. Only numeric diagnostics are kept.
+using Clock=chrono::steady_clock;
+double elapsedMs(Clock::time_point begin){
+    return chrono::duration<double,milli>(Clock::now()-begin).count();
+}
+struct Samples {
+    double total=0,peak=0,last=0;
+    uint64_t count=0;
+    void add(double ms){++count;last=ms;total+=ms;peak=max(peak,ms);}
+    J report()const{return {{"count",count},{"mean_ms",total/max<uint64_t>(1,count)},{"max_ms",peak},{"last_ms",last},{"total_ms",total}};}
+};
+struct Patch {
+    int x=0,y=0,w=0,h=0;
+    vector<DWORD> pixels;
+    DWORD at(int col,int row)const{return pixels[row*w+col];}
+};
+struct Digest {
+    int x=0,y=0,w=0,h=0;
+    vector<uint64_t> tiles;
+    string id;
+};
+struct Runtime {
+    wgc::Cache video;
+    ComPtr<IUIAutomation> maskApi;
+    ComPtr<IUIAutomationCondition> password;
+    ComPtr<IUIAutomationCacheRequest> maskCache;
+    Digest last;
+    deque<pair<string,Patch>> templates;
+    map<string,Samples> times;
+    uint64_t cacheHits=0,frames=0,plans=0,aborted=0;
+    size_t queued=0;
+    void release(){
+        video.stream.reset();last={};templates.clear();
+    }
+    J report(){
+        J stages=J::object();
+        for(auto& [name,s]:times)stages[name]=s.report();
+        return {{"agent_id",*currentId},{"timings",stages},{"wgc_starts",video.starts},
+            {"stream_open",bool(video.stream)},{"frames_read",frames},{"cache_hits",cacheHits},
+            {"plans",plans},{"aborted",aborted},{"queued_at_submit",queued}};
+    }
+};
+thread_local Runtime* runtime=nullptr;
+struct Timing {
+    const char* stage;
+    Clock::time_point begin=Clock::now();
+    ~Timing(){if(runtime)runtime->times[stage].add(elapsedMs(begin));}
+};
+struct SpeedScope {
+    bool changed=false;
+    session::Speed previous=session::ctx->speed;
+    explicit SpeedScope(const J& args){
+        changed=args.contains("speed");
+        if(changed)session::ctx->speed=session::speedOf(args.at("speed"));
+    }
+    ~SpeedScope(){if(changed)session::ctx->speed=previous;}
+};
