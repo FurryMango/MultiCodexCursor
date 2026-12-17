@@ -17,16 +17,17 @@ struct GdiSession {
 };
 #include "session.hpp"
 void validate(){
-    check(target.h && inspect(target.h).key()==target.key(),"Bind or rebind a valid window");
+    check(target.h && session::ctx->frame && inspect(target.h).key()==target.key(),"Bind or rebind a valid window");
 }
 
 J status(){
     bool valid=false;
     try{validate();valid=true;}catch(const runtime_error&){}
-    return J{{"version","0.4.0"},{"server_pid",GetCurrentProcessId()},
-             {"bound",target.h!=nullptr},{"valid",valid},{"hwnd",uintptr_t(target.h)},
+    return J{{"version",version},{"server_pid",GetCurrentProcessId()},
+             {"speed",session::ctx->speed==session::Speed::smooth?"smooth":session::ctx->speed==session::Speed::fast?"fast":"instant"},{"bound",target.h!=nullptr},{"valid",valid},{"hwnd",uintptr_t(target.h)},
              {"pid",target.pid},{"width",target.width},{"height",target.height},
-             {"paused",valid && session::paused()},{"indicator_visible",session::ctx->visible.load()},{"cursor_visible",session::ctx->shown.load()},{"agent_id",agentId},
+             {"manual_pause",session::ctx->manual.load()},{"emergency",session::stopped()},
+             {"paused",session::paused()},{"cursor",{LOWORD(session::ctx->coords.load()),HIWORD(session::ctx->coords.load())}},{"indicator_visible",session::ctx->visible.load()},{"cursor_visible",session::ctx->shown.load()},{"agent_id",*currentId},
              {"foreground",valid && target.h==GetForegroundWindow()}};
 }
 
@@ -40,7 +41,11 @@ struct Capture {
         if(dc) DeleteDC(dc);
     }
 };
-J screenshot(){
+#include "wgc.hpp"
+#include "runtime.hpp"
+thread_local J* imageReport=nullptr;
+Patch readPatch(const J& args,const J& masks,J& infoOut){
+    Timing timer{"capture"};
     validate();
     int w=target.width,h=target.height;
     check(w>0 && h>0 && 1LL*w*h<=24000000,"Unsupported client dimensions");
@@ -53,15 +58,62 @@ J screenshot(){
     cap.bitmap=CreateDIBSection(cap.dc,&info,DIB_RGB_COLORS,&bits,nullptr,0);
     check(cap.dc && bits,"Cannot allocate capture");
     cap.old=SelectObject(cap.dc,cap.bitmap);
-    // Request only the bound client. Never substitute a desktop grab.
-    check(cap.old && PrintWindow(target.h,cap.dc, PW_CLIENTONLY | 2),"PrintWindow failed");
-    GdiFlush();
+    check(cap.old,"Cannot select bitmap");
+    string backend=args.value("backend","auto");
+    check(backend=="auto"||backend=="print"||backend=="wgc","Unknown capture backend");
+    auto flat=[&]{
+        DWORD* p=(DWORD*)bits;
+        return all_of(p,p+w*h,[&](DWORD v){return ((v^p[0])&0xffffff)==0;});
+    };
+    wgc::Cache temporary;
+    auto& source=session::ctx->watched.h==target.h ? runtime->video : temporary;
+    bool used=backend!="print" && source.capture(target.h,w,h,(BYTE*)bits,infoOut);
+    ++runtime->frames;
+    if(used && infoOut.value("cached",false))++runtime->cacheHits;
+    if(!used || (backend=="auto" && flat())){
+        check(backend!="wgc","WGC could not capture the bound client");
+        check(PrintWindow(target.h,cap.dc,PW_CLIENTONLY|2),"PrintWindow failed");
+        GdiFlush();
+        used=false;infoOut=J::object();
+    }
     validate();
-    Gdiplus::Bitmap image(w,h,w*4,PixelFormat32bppRGB,(BYTE*)bits);
+    for(auto& rect:masks){
+        RECT r{rect.at(0),rect.at(1),0,0};
+        r.right=r.left+rect.at(2).get<int>();r.bottom=r.top+rect.at(3).get<int>();
+        FillRect(cap.dc,&r,(HBRUSH)GetStockObject(BLACK_BRUSH));
+    }
+    GdiFlush();
+
+    auto region=args.value("region",J::object());
+    int x=region.value("x",0),y=region.value("y",0),cw=region.value("width",w),ch=region.value("height",h);
+    check(x>=0 && y>=0 && cw>0 && ch>0 && x<=w-cw && y<=h-ch,"Invalid capture region");
+    infoOut["backend"]=used?"wgc":"print";
+    infoOut["uniform"]=flat();
+    infoOut["redacted"]=masks.size();
+    Patch p{x,y,cw,ch};
+    p.pixels.resize(size_t(cw)*ch);
+    for(int row=0;row<ch;++row)memcpy(p.pixels.data()+row*cw,(DWORD*)bits+(row+y)*w+x,cw*4);
+    return p;
+}
+J encodePNG(const Patch& p,const J& args,J& meta){
+    Timing timer{"encode"};
+    static GdiSession graphics;
+    int cw=p.w,ch=p.h;
+    Gdiplus::Bitmap image(cw,ch,cw*4,PixelFormat32bppRGB,(BYTE*)p.pixels.data());
+    int ow=min(cw,args.value("max_width",cw));
+    check(ow>0,"Invalid max_width");
+    int oh=max(1,int(1LL*ch*ow/cw));
+    Gdiplus::Bitmap scaled(ow,oh,PixelFormat32bppRGB);
+    {
+        Gdiplus::Graphics g(&scaled);
+        check(g.DrawImage(&image,Gdiplus::Rect(0,0,ow,oh),0,0,cw,ch,Gdiplus::UnitPixel)==Gdiplus::Ok,"Scale failed");
+    }
+    meta["origin"]={p.x,p.y};meta["width"]=ow;meta["height"]=oh;
+    meta["client_per_pixel"]={double(cw)/ow,double(ch)/oh};
     ComPtr<IStream> stream;
     check(SUCCEEDED(CreateStreamOnHGlobal(nullptr,TRUE,&stream)),"Stream allocation failed");
     const CLSID png={0x557cf406,0x1a04,0x11d3,{0x9a,0x73,0,0,0xf8,0x1e,0xf3,0x2e}};
-    check(image.Save(stream.Get(),&png,nullptr)==Gdiplus::Ok,"PNG encoding failed");
+    check(scaled.Save(stream.Get(),&png,nullptr)==Gdiplus::Ok,"PNG encoding failed");
     STATSTG stat{};
     check(SUCCEEDED(stream->Stat(&stat,STATFLAG_NONAME)) && stat.cbSize.QuadPart<=16*1024*1024,"PNG too large");
     vector<BYTE> bytes(stat.cbSize.LowPart);
@@ -76,57 +128,19 @@ J screenshot(){
     return J{{"type","image"},{"mimeType","image/png"},{"data",move(data)}};
 }
 
-string utf8(BSTR b){
+J screenshot(const J& args=J::object(),const J& masks=J::array()){
+    J meta=J::object();
+    auto pixels=readPatch(args,masks,meta);
+    auto result=encodePNG(pixels,args,meta);
+    if(imageReport)*imageReport=move(meta);
+    return result;
+}
+string utf8(BSTR b,int limit=256){
     if(!b) return {};
-    int len=min<int>(SysStringLen(b),256);
+    int len=min<int>(SysStringLen(b),limit);
     string out(WideCharToMultiByte(CP_UTF8,0,b,len,nullptr,0,nullptr,nullptr),0);
     WideCharToMultiByte(CP_UTF8,0,b,len,out.data(),(int)out.size(),nullptr,nullptr);
     SysFreeString(b);
     return out;
 }
-struct Tree {
-    ComPtr<IUIAutomationTreeWalker> walker;
-    POINT origin{};
-    int remaining=150;
-    bool limited=false;
-    J read(IUIAutomationElement* node,int depth){
-        --remaining;
-        RECT r{};
-        node->get_CurrentBoundingRectangle(&r);
-        BOOL pass=TRUE,enabled=FALSE;
-        node->get_CurrentIsPassword(&pass);
-        node->get_CurrentIsEnabled(&enabled);
-        BSTR label=nullptr,type=nullptr,id=nullptr;
-        if(!pass) node->get_CurrentName(&label);
-        node->get_CurrentLocalizedControlType(&type);
-        node->get_CurrentAutomationId(&id);
-        J result={{"name",utf8(label)},{"type",utf8(type)},{"id",utf8(id)},
-            {"enabled",enabled!=FALSE},{"password",pass!=FALSE},
-            {"rect",{r.left-origin.x,r.top-origin.y,r.right-r.left,r.bottom-r.top}},
-            {"children",J::array()}};
-        ComPtr<IUIAutomationElement> child;
-        walker->GetFirstChildElement(node,&child);
-        while(child){
-            if(depth>=10 || remaining<=0){limited=true;break;}
-            result["children"].push_back(read(child.Get(),depth+1));
-            ComPtr<IUIAutomationElement> next;
-            walker->GetNextSiblingElement(child.Get(),&next);
-            child=move(next);
-        }
-        return result;
-    }
-};
-J uiTree(){
-    validate();
-    Tree t;
-    ComPtr<IUIAutomation> api;
-    ComPtr<IUIAutomationElement> root;
-    check(SUCCEEDED(CoCreateInstance(__uuidof(CUIAutomation),nullptr,CLSCTX_INPROC_SERVER,
-          IID_PPV_ARGS(&api))) && api && SUCCEEDED(api->ElementFromHandle(target.h,&root)) &&
-          root && SUCCEEDED(api->get_ControlViewWalker(&t.walker)) && t.walker,"UI Automation unavailable");
-    check(ClientToScreen(target.h,&t.origin),"Invalid window");
-    auto data=t.read(root.Get(),0);
-    validate();
-    return J{{"root",move(data)},{"limited",t.limited},{"count",150-t.remaining}};
-}
-
+#include "accessibility.hpp"

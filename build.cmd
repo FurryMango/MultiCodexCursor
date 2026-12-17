@@ -4,7 +4,7 @@ cd /d "%~dp0"
 if not exist build mkdir build
 if not exist bin mkdir bin
 for /d %%i in ("D:\Program Files\CLion *") do if exist "%%~fi\bin\mingw\bin\g++.exe" set "PATH=%%~fi\bin\mingw\bin;%PATH%"
-g++ -std=c++17 -Os -static -s -Ithird_party src/main.cpp -o build/candidate.exe -lgdi32 -luser32 -lgdiplus -lcrypt32 -lole32 -loleaut32 -luuid -ldwmapi || exit /b 1
+g++ -std=c++17 -Os -static -s -Ithird_party src/main.cpp -o build/candidate.exe -lgdi32 -luser32 -lgdiplus -lcrypt32 -lole32 -loleaut32 -luuid -ldwmapi -lruntimeobject -ld3d11 -lshell32 -lpsapi || exit /b 1
 if exist bin\cursor.png copy /Y bin\cursor.png build\cursor.png >nul
 if exist bin\cursor.ini copy /Y bin\cursor.ini build\cursor.ini >nul
 if /I "%~1"=="test" exit /b 0

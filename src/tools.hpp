@@ -1,0 +1,116 @@
+#pragma once
+J objectSpec(J props,J required=J::array()){
+    return {{"type","object"},{"properties",move(props)},{"required",move(required)},{"additionalProperties",false}};
+}
+J speedSpec(){return {{"type","string"},{"enum",{"smooth","fast","instant"}}};}
+J toolsList(){
+    J n={{"type","integer"},{"minimum",0}},num={{"type","integer"}},b={{"type","boolean"}},s={{"type","string"}};
+    auto choice=[](initializer_list<string> values){return J{{"type","string"},{"enum",vector<string>(values)}};};
+    J filter={{"name",s},{"contains",s},{"automation_id",s},{"control_type",s},{"control_type_id",n},
+        {"enabled",b},{"offset",n},{"limit",n},{"max_nodes",n}};
+    J region={{"type","object"},{"properties",{{"x",n},{"y",n},{"width",n},{"height",n}}},
+              {"required",{"x","y","width","height"}},{"additionalProperties",false}};
+    J wait=filter;
+    wait["condition"]={{"type","string"},{"enum",plans::conditions}};
+    for(auto key:{"timeout_ms","interval_ms","stable_ms","pid","min_changes","tolerance"})wait[key]=n;
+    for(auto key:{"title","baseline","template_id","language"})wait[key]=s;
+    wait["backend"]=choice({"auto","wgc","print"});
+    wait["region"]=region;
+    J test=objectSpec(wait,{"condition"});
+    J tools=J::array();
+    auto add=[&](string name,string desc,J args=J::object(),J required=J::array(),bool mutation=false){
+        if(mutation){
+            args["state_id"]=s;
+            args["verify"]=test;
+            if(name=="pointer" || name=="scroll" || name=="drag")args["speed"]=speedSpec();
+            args["request_id"]={{"type","string"},{"description","Unique per-agent retry key. Reuse only for the same request."}};
+        }
+        tools.push_back(tool(name,desc,args,required));
+    };
+    add("windows","Visible top-level windows including minimized targets, process paths, DPI and client origin.");
+    add("list_apps","Installed apps from shell:AppsFolder. Counts cover launches by this server only.",{{"query",s}});
+    add("launch_app","Launch a listed app ID or absolute EXE. The app may activate itself.",{{"app",s}},{"app"},true);
+    add("bind","Bind hwnd/pid. Zero both to release. Optional task label, six digit RGB badge and tray icon.",
+        {{"hwnd",n},{"pid",n},{"color",s},{"task",s},{"tray",b},{"speed",speedSpec()}},{"hwnd","pid"});
+    add("status","Check binding, PID, cursor, pause and validity.");
+    add("window_action","Background window management. Maximize fits work area. Close requires explicit confirmation.",
+        {{"action",choice({"inspect","restore","minimize","maximize","move","resize","close"})},
+         {"x",num},{"y",num},{"width",n},{"height",n},{"confirm",b}},{"action"},true);
+    add("get_related_windows","List owned dialogs, popups and menus. Rebind separately to operate.");
+    J capture={{"region",region},{"max_width",n},{"backend",choice({"auto","wgc","print"})},{"metadata",b},
+        {"redact_passwords",b},{"max_nodes",n}};
+    add("screenshot","Capture client PNG. Default auto uses WGC then PrintWindow. metadata adds origin/scale and state_id.",capture);
+    for(auto key:{"include_ui_tree","include_screenshot","include_text","include_related"})capture[key]=b;
+    add("get_window_state","Observe layout, focus, text, PNG and optional associated windows. Use returned state_id for actions.",capture);
+    add("get_ui_tree","UIA control tree with element_id and state_id. Max 500 nodes.",{{"max_nodes",n},{"include_text",b}});
+    add("find_element","Find UIA elements by name, automation ID, localized type or numeric control_type_id.",filter);
+    J element={{"element_id",n},{"state_id",s}};
+    J required={"element_id","state_id"};
+    auto text=element;
+    text["selection_only"]=b;
+    add("get_text","Read text or selection from a non-password element.",text,required);
+    auto set=element;
+    set["value"]=s;
+    add("set_value","Replace editable value via UIA ValuePattern.",set,{"element_id","state_id","value"},true);
+    element["action"]=choice({"invoke","toggle","select","expand","collapse","add_to_selection","remove_from_selection","scroll_into_view"});
+    add("invoke_element","Invoke an observed UIA element by index, optionally specify its pattern.",element,required,true);
+    add("perform_secondary_action","Run an explicit secondary UIA pattern.",element,{"element_id","state_id","action"},true);
+    J xy={{"x",n},{"y",n}}, coords={"x","y"};
+    auto ptr=xy;
+    ptr["element_id"]=n;ptr["click"]=b;ptr["button"]=choice({"left","right","middle"});
+    ptr["action"]=choice({"preview","move","hover","click","double_click","down","up"});
+    ptr["click_count"]={{"type","integer"},{"minimum",1},{"maximum",5}};
+    add("pointer","Client pixels. Default preview. Explicit down auto-releases after five seconds idle.",ptr,J::array(),true);
+    auto drag=xy;
+    drag["to_x"]=drag["to_y"]=drag["steps"]=n;
+    drag["path"]={{"type","array"},{"maxItems",99},{"items",{{"type","object"},{"properties",xy},{"required",coords},{"additionalProperties",false}}}};
+    add("drag","Left drag via optional client waypoints or steps (1-100).",drag,{"x","y","to_x","to_y"},true);
+    auto scroll=xy;scroll["steps"]=num;scroll["axis"]=choice({"vertical","horizontal"});
+    add("scroll","Wheel at client pixels. Positive steps up or right, 1-100 per direction.",scroll,{"x","y","steps"},true);
+    xy["key"]=s;
+    add("key","Single key, F1-F12, native Edit Ctrl+A/Z/C/X/V (private clipboard), or matching enabled native menu accelerator. No global input.",xy,{"x","y","key"},true);
+    xy.erase("key");xy["text"]=s;
+    add("type_text","Post Unicode characters without focusing or clearing a control.",xy,{"x","y","text"},true);
+    add("wait_for","Event-driven wait with polling fallback. Visual baselines come from inspect_frame.frame_id. motion counts visual changes. animation_finished requires motion then stability.",wait,{"condition"});
+    J point=objectSpec({{"x",n},{"y",n}},{"x","y"});
+    J vision={{"region",region},{"backend",wait["backend"]},{"max_width",n},{"since",s},{"include_image",b},
+        {"save_template",b},{"template_id",s},{"tolerance",n},{"ocr",b},{"language",s},
+        {"points",{{"type","array"},{"items",point},{"maxItems",256}}}};
+    add("inspect_frame","Masked local frame analysis. since=last frame_id returns changed tile bounds and optional PNG delta. Sample RGB points in client pixels. Save a <=512px template or match its ID. OCR uses installed language packs.",vision);
+    add("performance","Numeric lane timings, queue and frame counters. No model or network timings.");
+    vision.erase("include_image");
+    auto step=vision;
+    for(auto key:{"x","y","to_x","to_y"})step[key]=n;
+    for(auto key:{"key","text","value"})step[key]=s;
+    step["action"]={{"type","string"},{"enum",plans::actions}};
+    step["axis"]=scroll["axis"];
+    step["button"]=ptr["button"];
+    step["pattern"]=element["action"];
+    step["steps"]=num;
+    step["duration_ms"]=n;
+    step["selector"]=objectSpec(filter);
+    step["require"]=step["verify"]=step["condition"]=test;
+    step["retries"]={{"type","integer"},{"minimum",0},{"maximum",3}};
+    step["then"]=step["else"]={{"type","array"},{"items",{{"type","object"}}},{"maxItems",64},
+        {"description","Same step objects, at most 3 nested ifs. Only conditions retry."}};
+    add("execute_plan","One bound window, 1-64 ordered steps, no focus or rebind. Use action=if/wait_for with nested condition object, require before input, verify after. activate prefers UIA by unique selector. Only final screenshot returns an image. Stop on error, never replay a partial plan.",
+        {{"request_id",s},{"speed",speedSpec()},{"state_id",s},
+         {"timeout_ms",{{"type","integer"},{"minimum",1},{"maximum",60000}}},
+         {"steps",{{"type","array"},{"items",objectSpec(step,{"action"})},{"maxItems",64},{"minItems",1}}}},
+        {"steps","request_id"});
+    add("pause","Pause this binding or all running servers in this desktop session.",{{"all",b}});
+    add("resume","Resume this binding or clear the global pause. Independent user protection remains.",{{"all",b}});
+    add("capture_audio","Only with explicit permission: record bound process tree playback for 100-10000 ms as WAV. Never microphone or whole desktop.",
+        {{"duration_ms",n},{"confirm",b}},{"duration_ms","confirm"});
+    add("list_agents","List bound agents and resource usage for this server.");
+    return J{{"tools",move(tools)}};
+}
+
+const J& planSchema(){
+    static const J schema=[](){
+        auto list=toolsList();
+        for(auto& t:list.at("tools"))if(t.at("name")=="execute_plan")return J(t.at("inputSchema"));
+        throw runtime_error("Plan schema unavailable");
+    }();
+    return schema;
+}

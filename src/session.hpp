@@ -8,14 +8,73 @@
 
 #include <mutex>
 #include <set>
+#include <memory>
+#include <chrono>
+#include <shellapi.h>
+#include <string>
 bool drawPointer(HWND,int,int,BYTE,float);
 namespace session {
 constexpr DWORD quietMs=350;
+// Named manual-reset event shared by server processes in this desktop session.
+#ifdef MCC_TEST_CONTROL
+inline HANDLE emergency=CreateEventW(nullptr,TRUE,FALSE,L"Local\\MultiCodexCursor.Pause.IntegrationTest");
+#else
+inline HANDLE emergency=CreateEventW(nullptr,TRUE,FALSE,L"Local\\MultiCodexCursor.Pause.v1");
+#endif
+bool stopped(){return !emergency || WaitForSingleObject(emergency,0)!=WAIT_TIMEOUT;}
+constexpr UINT trayMsg=WM_APP+42;
+constexpr UINT refreshMsg=WM_APP+43;
+constexpr UINT releaseMsg=WM_APP+44;
 constexpr wchar_t label[]=L"ChatGPT 正在使用此窗口  ·  按 Esc 暂停";
+// Event sources outlive individual waits. Late COM callbacks hold only
+// these handles, never raw pointers to the agent, its window or its UI tree.
+struct Signals {
+    HANDLE ui=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+    HANDLE frame=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+    HANDLE interrupt=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+    atomic<uint64_t> changes{0};
+    void changed(){++changes;SetEvent(ui);}
+    ~Signals(){for(auto h:{ui,frame,interrupt})if(h)CloseHandle(h);}
+};
+enum class Speed { smooth,fast,instant };
+Speed speedOf(const string& name){
+    if(name=="smooth")return Speed::smooth;
+    if(name=="fast")return Speed::fast;
+    if(name=="instant")return Speed::instant;
+    throw runtime_error("Expected smooth, fast or instant");
+}
 struct State {
+    shared_ptr<Signals> signals=make_shared<Signals>();
+    Speed speed=Speed::smooth;
+    atomic<uint64_t> userEpoch{0};
+    atomic<bool> shutdown{false},cancel{false};
+    bool inPlan=false;  // lane thread only
+    uint64_t planEpoch=0,deadline=0;
+    void interrupt(){SetEvent(signals->interrupt);}
+    void touch(){last=GetTickCount();++userEpoch;interrupt();}
+    void pause(){manual=true;interrupt();}
+    // The animation runs off the input path. Only intentional spacing
+    // between drag points and within a multi-click depends on this setting.
+    DWORD stride(DWORD normal)const{
+        return speed==Speed::instant?0:speed==Speed::fast?max<DWORD>(1,normal/4):normal;
+    }
+
     std::atomic<DWORD> last{0};
     std::atomic<HWND> frame{nullptr};
     std::atomic<bool> visible{false},shown{false};
+    atomic<bool> manual{false},dragging{false},waiting{false},recording{false};
+    bool paintedAudio=false;
+    atomic<DWORD> coords{0};
+    string id;
+    wstring task;
+    DWORD color=0x0063de;
+    bool paintedPause=false;
+    bool tray=false;
+    mutex buttonLock;
+    HWND heldControl=nullptr;
+    UINT up=0;
+    LPARAM buttonPos=0;
+    DWORD downTime=0;
     Window watched{};
     std::thread worker;
     int dpi=96;
@@ -26,9 +85,10 @@ struct State {
     DWORD began=0,duration=0,pressed=0;
     bool active=false;
     int opacity=-1,scale=100,offset=0,tilt=0;
+    bool dragPainted=false,pulsePainted=false;
 };
-thread_local State local;
-thread_local State* ctx=&local;
+State unbound;
+thread_local State* ctx=&unbound;
 std::mutex inputLock;
 std::set<State*> listeners;
 bool route(HWND h){
@@ -54,11 +114,21 @@ bool held(){
     }
     return false;
 }
-bool paused(){
+bool userActive(){
     DWORD stamp=ctx->last.load();
     return ctx->watched.h && ((stamp && DWORD(GetTickCount()-stamp)<quietMs) || held());
 }
+bool paused(){return stopped() || ctx->manual || userActive();}
+void checkRun(){
+    check(!ctx->shutdown,"Server closing");
+    check(!ctx->cancel,"Request cancelled");
+    if(ctx->inPlan){
+        check(ctx->planEpoch==ctx->userEpoch,"User intervened; inspect before continuing");
+        check(GetTickCount64()<ctx->deadline,"Plan deadline reached");
+    }
+}
 void guard(){
+    checkRun();
     check(ctx->frame.load()!=nullptr,"Binding indicator closed; rebind window");
     check(!paused(),"User input in bound window; retry after idle");
 }
@@ -70,15 +140,21 @@ void observe(HRAWINPUT handle){
     UINT size=sizeof(header);
     if(GetRawInputData(handle,RID_HEADER,&header,&size,sizeof(header))!=sizeof(header)) return;
     if(header.dwType==RIM_TYPEKEYBOARD){
-        if(same(GetForegroundWindow())) ctx->last=GetTickCount();
+        if(same(GetForegroundWindow())) ctx->touch();
     }else if(header.dwType==RIM_TYPEMOUSE){
         RAWINPUT raw{};
         size=sizeof(raw);
         if(GetRawInputData(handle,RID_INPUT,&raw,&size,sizeof(header))==UINT(-1)) return;
-        if(raw.data.mouse.usButtonFlags && same(mouseRecipient())) ctx->last=GetTickCount();
+        if(raw.data.mouse.usButtonFlags && same(mouseRecipient())) ctx->touch();
     }
 }
 
+// The indicator owns a message loop, as required for out-of-context WinEvents.
+void CALLBACK onChange(HWINEVENTHOOK,DWORD,HWND h,LONG,LONG,DWORD,DWORD){
+    auto root=ctx->watched.h;
+    if(h && root && (h==root || IsChild(root,h) || GetWindow(h,GW_OWNER)==root))
+        ctx->signals->changed();
+}
 bool drawFrame(HWND hwnd,RECT r,int dpi,HDC print=nullptr){
     using namespace Gdiplus;
     int w=r.right-r.left,h=r.bottom-r.top;
@@ -148,7 +224,8 @@ bool drawFrame(HWND hwnd,RECT r,int dpi,HDC print=nullptr){
             }
             GraphicsPath pill;
             rounded(pill,0);
-            SolidBrush blue(Color(250,0,99,222)),white(Color(255,255,255,255));
+            DWORD rgb=ctx->paintedPause?0x566677:ctx->color;
+            SolidBrush blue(Color(250,(rgb>>16)&255,(rgb>>8)&255,rgb&255)),white(Color(255,255,255,255));
             g.FillPath(&blue,&pill);
             Pen outline(Color(225,146,204,255),1.4f*unit);
             g.DrawPath(&outline,&pill);
@@ -157,7 +234,10 @@ bool drawFrame(HWND hwnd,RECT r,int dpi,HDC print=nullptr){
             format.SetAlignment(StringAlignmentCenter);
             format.SetLineAlignment(StringAlignmentCenter);
             format.SetFormatFlags(StringFormatFlagsNoWrap);
-            g.DrawString(ctx->title.c_str(),-1,&font,RectF(x,y,bw,bh),&format,&white);
+            wstring badge=ctx->paintedPause?L"已暂停 · "+wstring(ctx->id.begin(),ctx->id.end()):ctx->title;
+            if(!ctx->paintedPause && !ctx->task.empty())badge=wstring(ctx->id.begin(),ctx->id.end())+L" · "+ctx->task;
+            if(ctx->paintedAudio)badge=L"正在采集应用音频";
+            g.DrawString(badge.c_str(),-1,&font,RectF(x,y,bw,bh),&format,&white);
         }
     }
     BLENDFUNCTION blend={AC_SRC_OVER,0,255,AC_SRC_ALPHA};
@@ -174,7 +254,8 @@ bool drawFrame(HWND hwnd,RECT r,int dpi,HDC print=nullptr){
 constexpr UINT moveMsg=WM_APP+41;
 void point(int x,int y,bool press=false,bool direct=false){
     HWND h=ctx->frame.load();
-    check(h && SendMessageW(h,moveMsg,(press?1:0)|(direct?2:0),MAKELPARAM(x,y)),"Cursor unavailable");
+    WPARAM flags=(press?1:0)|(direct||ctx->speed==Speed::instant?2:0)|(ctx->speed==Speed::fast?4:0);
+    check(h && PostMessageW(h,moveMsg,flags,MAKELPARAM(x,y)),"Cursor unavailable");
 }
 void animate(HWND h){
     auto& s=*ctx;
@@ -183,6 +264,7 @@ void animate(HWND h){
     float t=s.duration?min(1.f,float(elapsed)/s.duration):1.f;
     float ease=t*t*(3-2*t);
     s.pos={LONG(lround(s.from.x+(s.to.x-s.from.x)*ease)),LONG(lround(s.from.y+(s.to.y-s.from.y)*ease))};
+    s.coords=MAKELONG(s.pos.x,s.pos.y);
     POINT p=s.pos;
     RECT client{};
     bool show=s.visible && !paused() && GetClientRect(s.watched.h,&client) &&
@@ -197,7 +279,9 @@ void animate(HWND h){
     DWORD since=now-s.pressed;
     if(s.pressed && since<210) scale-=int(15*sin(3.14159265*since/210));
     int angle=int(14*sin(3.14159265*t)*clamp((s.to.x-s.from.x)/120.f,-1.f,1.f));
-    if(alpha!=s.opacity || scale!=s.scale || angle!=s.tilt){
+    bool pulse=s.pressed && since<210;
+    if(alpha!=s.opacity || scale!=s.scale || angle!=s.tilt || s.dragPainted!=s.dragging || pulse || s.pulsePainted){
+        s.dragPainted=s.dragging;s.pulsePainted=pulse;
         s.tilt=angle;
         if(!drawPointer(s.cursor,p.x,p.y,BYTE(alpha),scale*.01f)) return;
         s.opacity=alpha;s.scale=scale;
@@ -214,7 +298,32 @@ void animate(HWND h){
         s.shown=!!SetWindowPos(s.cursor,prev,x,y,0,0,flags);
     }
 }
+void releaseButton(){
+    lock_guard<mutex> lock(ctx->buttonLock);
+    if(!ctx->heldControl)return;
+    DWORD pid=0;
+    if(GetWindowThreadProcessId(ctx->heldControl,&pid) && pid==ctx->watched.pid &&
+       GetAncestor(ctx->heldControl,GA_ROOT)==ctx->watched.h)
+        PostMessageW(ctx->heldControl,ctx->up,0,ctx->buttonPos);
+    ctx->heldControl=nullptr;
+}
+void trayMenu(HWND h){
+    HMENU menu=CreatePopupMenu();
+    if(!menu)return;
+    AppendMenuW(menu,MF_STRING,1,ctx->manual?L"Resume this agent":L"Pause this agent");
+    AppendMenuW(menu,MF_STRING,2,stopped()?L"Resume all agents":L"Pause all agents");
+    AppendMenuW(menu,MF_STRING,3,L"Release this window");
+    POINT pt{};
+    GetCursorPos(&pt);
+    int cmd=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,pt.x,pt.y,0,h,nullptr);
+    DestroyMenu(menu);
+    if(cmd==1){if(ctx->manual)ctx->manual=false;else ctx->pause();}
+    if(cmd==2){if(stopped())ResetEvent(emergency);else SetEvent(emergency);}
+    if(cmd==3)PostMessageW(h,WM_CLOSE,0,0);
+}
 LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
+    if(msg==trayMsg && (lp==WM_RBUTTONUP || lp==WM_LBUTTONUP)){trayMenu(h);return 0;}
+    if(msg==releaseMsg){releaseButton();return 0;}
     if(msg==WM_INPUT){
         // Raw input has one registered recipient per process. Fan out to live bindings.
         lock_guard<mutex> lock(inputLock);
@@ -229,9 +338,11 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         s.to=dest;
         s.began=GetTickCount();
         s.duration=(wp&2)?0:DWORD(min(220.,hypot(dest.x-s.from.x,dest.y-s.from.y)*.32+45));
+        if(wp&4) s.duration=min<DWORD>(60,s.duration/3);
         if(wp&1) s.pressed=s.began;
         s.active=true;
-        animate(h);
+        // Coalesce bursts at the next display tick. Rendering every message
+        // in a batch would delay Raw Input delivery on this thread.
         return TRUE;
     }
     if(msg==WM_NCHITTEST) return HTTRANSPARENT;
@@ -244,12 +355,18 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         GdiFlush();
         return 0;
     }
-    if(msg==WM_CLOSE){PostQuitMessage(0);return 0;}
+    if(msg==WM_CLOSE){ctx->pause();PostQuitMessage(0);return 0;}
     return DefWindowProcW(h,msg,wp,lp);
 }
 
 void refresh(HWND h){
     HWND t=ctx->watched.h;
+    bool release=false;
+    {
+        lock_guard<mutex> lock(ctx->buttonLock);
+        release=ctx->heldControl && (paused() || GetTickCount()-ctx->downTime>5000 || IsIconic(t) || !IsWindowVisible(t));
+    }
+    if(release)releaseButton();
     DWORD pid=0,cloaked=0;
     RECT r{},old{};
     DwmGetWindowAttribute(t,DWMWA_CLOAKED,&cloaked,sizeof(cloaked));
@@ -265,7 +382,12 @@ void refresh(HWND h){
     static auto getDpi=(DpiFn)GetProcAddress(GetModuleHandleW(L"user32.dll"),"GetDpiForWindow");
     int nextDpi=getDpi?int(getDpi(t)):96;
     GetWindowRect(h,&old);
-    bool redraw=!ctx->visible || !EqualRect(&old,&r) || ctx->dpi!=nextDpi;
+    bool pause=paused();
+
+    bool changed=ctx->paintedPause!=pause || ctx->paintedAudio!=ctx->recording;
+    ctx->paintedAudio=ctx->recording;
+    ctx->paintedPause=pause;
+    bool redraw=changed || !ctx->visible || !EqualRect(&old,&r) || ctx->dpi!=nextDpi;
     bool dpiChanged=ctx->dpi!=nextDpi;
     ctx->dpi=nextDpi;
     // Place the indicator immediately above the target, below covering apps.
@@ -276,7 +398,7 @@ void refresh(HWND h){
         else if(GetWindowLongPtrW(t,GWL_EXSTYLE)&WS_EX_TOPMOST){
             if(!prev) prev=HWND_TOPMOST;
         }else if(!prev || (GetWindowLongPtrW(prev,GWL_EXSTYLE)&WS_EX_TOPMOST)) prev=HWND_NOTOPMOST;
-        bool resize=!ctx->visible || old.right-old.left!=r.right-r.left ||
+        bool resize=changed || !ctx->visible || old.right-old.left!=r.right-r.left ||
                     old.bottom-old.top!=r.bottom-r.top || dpiChanged;
         if(resize && !drawFrame(h,r,ctx->dpi)){
             ShowWindow(h,SW_HIDE);
@@ -305,7 +427,19 @@ void run(std::promise<bool> ready){
         ok=route(h);
         if(ok) listeners.insert(ctx);
     }
-    if(ok){ctx->frame=h;refresh(h);}
+    if(ok){
+        SetPropW(h,L"MCC.Bound",ctx->watched.h);
+        ctx->frame=h;refresh(h);
+    }
+    NOTIFYICONDATAW icon{};
+    icon.cbSize=sizeof(icon);icon.hWnd=h;icon.uID=1;
+    icon.uFlags=NIF_ICON|NIF_TIP|NIF_MESSAGE;
+    icon.hIcon=LoadIconW(nullptr,IDI_APPLICATION);
+    icon.uCallbackMessage=trayMsg;
+    lstrcpynW(icon.szTip,ctx->title.c_str(),128);
+    if(ok && ctx->tray)Shell_NotifyIconW(NIM_ADD,&icon);
+    auto events=ok?SetWinEventHook(EVENT_OBJECT_CREATE,EVENT_OBJECT_VALUECHANGE,nullptr,onChange,
+        ctx->watched.pid,0,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS):nullptr;
     ready.set_value(ok);
     if(ok){
         MSG msg{};
@@ -318,13 +452,17 @@ void run(std::promise<bool> ready){
         lock_guard<mutex> lock(inputLock);
         if(listeners.erase(ctx)) route(listeners.empty()?nullptr:(*listeners.begin())->frame.load());
     }
+    if(events)UnhookWinEvent(events);
+    ctx->interrupt();
+    if(ctx->tray)Shell_NotifyIconW(NIM_DELETE,&icon);
+    releaseButton();
     if(ctx->cursor) DestroyWindow(ctx->cursor);
     ctx->cursor=nullptr;
     ctx->shown=false;
     ctx->active=false;
     ctx->opacity=-1;
     ctx->pressed=0;
-    if(h) DestroyWindow(h);
+    if(h){RemovePropW(h,L"MCC.Bound");DestroyWindow(h);}
     ctx->visible=false;
     ctx->frame=nullptr;
 }
@@ -335,6 +473,10 @@ void stop(){
     }
     if(ctx->lease){CloseHandle(ctx->lease);ctx->lease=nullptr;}
     ctx->watched={};
+    ctx->manual=false;
+    ctx->coords=0;
+    ctx->paintedPause=false;
+    ctx->paintedAudio=false;
     ctx->last=0;
 }
 void start(Window w){
@@ -346,6 +488,7 @@ void start(Window w){
         throw runtime_error("Window is already reserved or unavailable");
     }
     ctx->lease=lease;
+    ctx->signals=make_shared<Signals>();
     ctx->watched=w;
     std::promise<bool> signal;
     auto ready=signal.get_future();

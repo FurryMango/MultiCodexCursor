@@ -7,7 +7,9 @@ int bounded(const J& args,const char* field,int low,int high){
     check(n.is_number_integer() && n>=low && n<=high,"Integer out of range");
     return n.get<int>();
 }
+#include "pointer.hpp"
 J input(const string& name,const J& args){
+    Timing timing{"dispatch"};
     int x=bounded(args,"x",0,32767),y=bounded(args,"y",0,32767);
     auto [h,lp,sx,sy]=locate(x,y);
     auto guard=[&](){
@@ -23,22 +25,38 @@ J input(const string& name,const J& args){
         int delta=bounded(args,"steps",-100,100)*WHEEL_DELTA;
         check(delta!=0 && sx>=-32768 && sx<=32767 && sy>=-32768 && sy<=32767,"Invalid wheel input");
         session::point(x,y);
-        post(h,WM_MOUSEWHEEL,MAKEWPARAM(0,delta),MAKELPARAM(sx,sy));
+        post(h,args.value("axis","vertical")=="horizontal"?WM_MOUSEHWHEEL:WM_MOUSEWHEEL,MAKEWPARAM(0,delta),MAKELPARAM(sx,sy));
     }else if(name=="drag"){
         int dx=bounded(args,"to_x",0,32767)-x,dy=bounded(args,"to_y",0,32767)-y;
         check(x+dx<target.width && y+dy<target.height,"Endpoint outside client");
         int steps=args.contains("steps")?bounded(args,"steps",1,100):16;
+        if(args.contains("path")){
+            auto& path=args.at("path");
+            check(path.is_array() && path.size()<100,"Invalid drag path");
+            for(auto& p:path){bounded(p,"x",0,target.width-1);bounded(p,"y",0,target.height-1);}
+            steps=(int)path.size()+1;
+        }
+        struct DragFlag{
+            DragFlag(){session::ctx->dragging=true;}
+            ~DragFlag(){session::ctx->dragging=false;}
+        } flag;
         session::point(x,y,true,true);
         post(h,WM_LBUTTONDOWN,MK_LBUTTON,lp);
         try{
             for(int i=1;i<=steps;++i){
-                Sleep(10);
+                if(auto ms=session::ctx->stride(10))Sleep(ms);
                 guard();
-                POINT pt{sx+dx*i/steps,sy+dy*i/steps};
+                int tx=x+dx*i/steps,ty=y+dy*i/steps;
+                if(args.contains("path") && i<steps){
+                    auto& p=args.at("path").at(i-1);
+                    tx=bounded(p,"x",0,target.width-1);
+                    ty=bounded(p,"y",0,target.height-1);
+                }
+                POINT pt{sx+tx-x,sy+ty-y};
                 check(ScreenToClient(h,&pt) && pt.x>=-32768 && pt.x<=32767 &&
                       pt.y>=-32768 && pt.y<=32767,"Invalid drag coordinate");
                 lp=MAKELPARAM(pt.x,pt.y);
-                session::point(x+dx*i/steps,y+dy*i/steps,false,true);
+                session::point(tx,ty,false,true);
                 post(h,WM_MOUSEMOVE,MK_LBUTTON,lp);
             }
         }catch(...){
@@ -62,18 +80,7 @@ J input(const string& name,const J& args){
         result["units"]=count;
     }else{
         check(name=="key","Unknown tool");
-        static const map<string,int> keys={{"enter",VK_RETURN},{"tab",VK_TAB},{"escape",VK_ESCAPE},
-            {"backspace",VK_BACK},{"space",VK_SPACE},{"delete",VK_DELETE},{"home",VK_HOME},{"end",VK_END},
-            {"left",VK_LEFT},{"right",VK_RIGHT},{"up",VK_UP},{"down",VK_DOWN},
-            {"pageup",VK_PRIOR},{"pagedown",VK_NEXT}};
-        string key=args.at("key");
-        auto it=keys.find(key);
-        check(it!=keys.end(),"Unsupported key");
-        int vk=it->second;
-        LPARAM flags=1|(MapVirtualKeyW(vk,MAPVK_VK_TO_VSC)<<16);
-        if(vk>=VK_PRIOR) flags|=1<<24;
-        post(h,WM_KEYDOWN,vk,flags);
-        post(h,WM_KEYUP,vk,flags|0xc0000000u);
+        chord(h,args.at("key").get<string>(),result);
     }
     return result;
 }

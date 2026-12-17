@@ -16,31 +16,17 @@ struct Window {
     auto key() const {return make_tuple(h,pid,tid,width,height);}
 };
 thread_local Window target;
-thread_local string agentId="default";
-Window inspect(HWND h){
+thread_local const string* currentId=nullptr;
+Window inspect(HWND h,bool relaxed=false){
     Window v{h};
     RECT r{};
     v.tid=GetWindowThreadProcessId(h,&v.pid);
     check(v.tid && v.pid!=GetCurrentProcessId() && IsWindowVisible(h) &&
-          IsWindowEnabled(h) && !IsIconic(h) && GetClientRect(h,&r),"Window unavailable");
+          (relaxed || (IsWindowEnabled(h) && !IsIconic(h))) && GetClientRect(h,&r),"Window unavailable");
     v.width=r.right;
     v.height=r.bottom;
     return v;
 }
-BOOL CALLBACK collect(HWND h,LPARAM data){
-    wchar_t title[512]{};
-    if(!GetWindowTextW(h,title,512)) return TRUE;
-    try {
-        auto v=inspect(h);
-        char utf[2048]{};
-        WideCharToMultiByte(CP_UTF8,0,title,-1,utf,sizeof utf,nullptr,nullptr);
-        if(v.width && v.height) reinterpret_cast<J*>(data)->push_back({
-            {"hwnd",uintptr_t(h)},{"pid",v.pid},{"title",utf},
-            {"width",v.width},{"height",v.height}});
-    } catch(const runtime_error&) {}
-    return TRUE;
-}
-
 // Hit-test in client coordinates, independent of the physical cursor.
 auto locate(int x,int y){
     HWND h=target.h;
@@ -59,6 +45,28 @@ auto locate(int x,int y){
     return make_tuple(h,MAKELPARAM(p.x,p.y),screen.x,screen.y);
 }
 
+#include <shellapi.h>
+#include <shlobj.h>
+#include <psapi.h>
+#include <filesystem>
+#include <sstream>
+#include <deque>
+#include <condition_variable>
+constexpr char version[]="1.0.0";
+wstring wide(const string& s){
+    if(s.empty())return {};
+    check(s.size()<=131072 && s.find('\0')==string::npos,"Invalid string");
+    int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,s.data(),(int)s.size(),nullptr,0);
+    check(n>0,"Invalid UTF-8");
+    wstring result(n,0);
+    MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,s.data(),(int)s.size(),result.data(),n);
+    return result;
+}
+string narrow(const wstring& s){
+    string out(WideCharToMultiByte(CP_UTF8,0,s.data(),(int)s.size(),nullptr,0,nullptr,nullptr),0);
+    WideCharToMultiByte(CP_UTF8,0,s.data(),(int)s.size(),out.data(),(int)out.size(),nullptr,nullptr);
+    return out;
+}
 #include "inspect.hpp"
 LRESULT CALLBACK paint(HWND h,UINT m,WPARAM wp,LPARAM lp){
     if(m==WM_NCHITTEST) return HTTRANSPARENT;
@@ -102,6 +110,21 @@ bool drawPointer(HWND h,int x,int y,BYTE opacity,float scale){
             }
             if(scale!=1 || session::ctx->tilt) g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
             g.DrawImage(&image,0,0,int(w*scale+.5f),int(ht*scale+.5f));
+            g.ResetTransform();
+            auto& state=*session::ctx;
+            auto rgb=state.color;
+            if(rgb!=0x0063de){
+                for(int r=12;r<=32;r+=4){
+                    SolidBrush tint(Color(12,(rgb>>16)&255,(rgb>>8)&255,rgb&255));
+                    g.FillEllipse(&tint,offset-r,offset-r,2*r,2*r);
+                }
+            }
+            DWORD since=GetTickCount()-state.pressed;
+            if(state.dragging || (state.pressed && since<210)){
+                int radius=state.dragging?14:8+int(since/8);
+                Pen pulse(Color(state.dragging?195:210-int(since),(rgb>>16)&255,(rgb>>8)&255,rgb&255),2.f);
+                g.DrawEllipse(&pulse,offset-radius,offset-radius,radius*2,radius*2);
+            }
         }
         else {
             g.SetSmoothingMode(SmoothingModeAntiAlias);
@@ -136,97 +159,60 @@ long long number(const J& a,const char* name){
 }
 
 #include "input.hpp"
-J call(const string& name,const J& a){
-    if(name=="windows"){
-        J list=J::array();
-        EnumWindows(collect,LPARAM(&list));
-        return list;
-    }
-    if(name=="bind"){
-        session::stop();
-        target={};
-        auto h=HWND(uintptr_t(number(a,"hwnd")));
-        auto pid=number(a,"pid");
-        if(!h && !pid) return "unbound";
-        auto w=inspect(h);
-        check(w.pid==pid && GetAncestor(h,GA_ROOT)==h && GetWindowTextLengthW(h)>0,"Invalid target");
-        session::start(w);
-        target=w;
-        return "bound";
-    }
-    if(name=="status") return status();
-    if(name=="get_ui_tree") return uiTree();
-    if(name!="pointer") return input(name,a);
-    int x=number(a,"x"),y=number(a,"y");
-    bool click=a.value("click",false);
-    auto pos=locate(x,y);
-    auto [h,lp,sx,sy]=pos;
-    if(click) session::guard();
-    session::point(x,y);
-    if(click){
-        Sleep(225);
-        check(locate(x,y)==pos,"Target changed");
-        session::guard();
-        session::point(x,y,true,true);
-        check(PostMessage(h,WM_LBUTTONDOWN,MK_LBUTTON,lp),"Down failed");
-        check(PostMessage(h,WM_LBUTTONUP,0,lp),"Release failed after down");
-    }
-    return J{{"posted",click},{"control",uintptr_t(h)},{"screen",{sx,sy}}};
-}
-
+#include "state.hpp"
+#include "audio.hpp"
 J tool(string name,string desc,J props,J required){
     props["agent_id"]={{"type","string"},{"pattern","^[A-Za-z0-9_-]{1,32}$"},
         {"description","Use a unique stable ID per subagent on every call. Omit for default."}};
     return J{{"name",name},{"description",desc},{"inputSchema",{
         {"type","object"},{"properties",props},{"required",required},{"additionalProperties",false}}}};
 }
+#include "plan.hpp"
+#include "tools.hpp"
 J dispatch(const J& msg){
     string method=msg.at("method");
     if(method=="initialize"){
         string v=msg.at("params").at("protocolVersion");
         if(v!="2024-11-05" && v!="2025-03-26" && v!="2025-06-18") v="2025-11-25";
         return J{{"protocolVersion",v},{"capabilities",{{"tools",J::object()}}},
-            {"serverInfo",{{"name","MultiCodexCursor"},{"version","0.4.0"}}}};
+            {"serverInfo",{{"name","MultiCodexCursor"},{"version",version}}}};
     }
     if(method=="ping") return J::object();
-    if(method=="tools/list"){
-        J n={{"type","integer"},{"minimum",0}};
-        J xy={{"x",n},{"y",n}}, drag=xy,scroll=xy,text=xy,key=xy;
-        drag["to_x"]=drag["to_y"]=n;
-        drag["steps"]={{"type","integer"},{"minimum",1},{"maximum",100}};
-        scroll["steps"]={{"type","integer"},{"minimum",-100},{"maximum",100}};
-        text["text"]={{"type","string"},{"minLength",1},{"maxLength",1024}};
-        key["key"]={{"type","string"},{"enum",{"enter","tab","escape","backspace","space","delete","home","end","left","right","up","down","pageup","pagedown"}}};
-        return J{{"tools",J::array({
-            tool("windows","List visible Windows clients",J::object(),J::array()),
-            tool("bind","Bind user-selected window. Zero both to release.",{{"hwnd",n},{"pid",n}},{"hwnd","pid"}),
-            tool("status","Show binding validity and client size",J::object(),J::array()),
-            tool("screenshot","Capture bound client as PNG. GPU windows may be blank.",J::object(),J::array()),
-            tool("get_ui_tree","UI Automation control tree. rect = client x,y,width,height.",J::object(),J::array()),
-            tool("scroll","Wheel at client pixels. Positive steps up, negative down.",scroll,{"x","y","steps"}),
-            tool("drag","Left drag in client pixels. Optional steps at 10 ms each.",drag,{"x","y","to_x","to_y"}),
-            tool("type_text","Post Unicode text at client pixels. Does not focus or clear control.",text,{"x","y","text"}),
-            tool("key","Post one named key at client pixels.",key,{"x","y","key"}),
-            tool("pointer","Preview in client pixels. click=true posts left click. App may activate.",
-                {{"x",n},{"y",n},{"click",{{"type","boolean"}}}},{"x","y"})})}};
-    }
+    if(method=="tools/list")return toolsList();
     if(method=="tools/call"){
         bool error=false;
         string text;
         try{
             const auto& p=msg.at("params");
-            if(p.at("name")=="screenshot") return J{{"content",J::array({screenshot()})}};
-            text=call(p.at("name"),p.value("arguments",J::object())).dump();
+            SpeedScope speed(p.at("name")=="bind"?J::object():p.value("arguments",J::object()));
+            if(p.at("name")=="capture_audio")return loopback::record(p.at("arguments"));
+            if(p.at("name")=="screenshot"||p.at("name")=="get_window_state")
+                return view(p.at("name"),p.value("arguments",J::object()));
+            const auto args=p.value("arguments",J::object());
+            if(p.at("name")=="execute_plan")return plans::execute(args,planSchema());
+            if(p.at("name")=="inspect_frame"){
+                J image;
+                auto data=vision::inspectFrame(args,&image);
+                return plans::response(move(data),move(image));
+            }
+            if(args.contains("verify"))check(args["verify"].is_object() && args["verify"].contains("condition"),"Invalid verification");
+            auto condition=args.contains("verify")?baselineFor(args["verify"]):J::object();
+            J result=call(p.at("name"),args);
+            if(args.contains("verify")){
+                J verification;
+                try{verification=waitFor(condition);}
+                catch(const exception& e){verification={{"matched",false},{"error",e.what()}};}
+                result={{"operation",move(result)},{"verification",move(verification)}};
+            }
+            text=result.dump();
         }catch(const exception& e){error=true;text=e.what();}
         return J{{"isError",error},{"content",J::array({J{{"type","text"},{"text",text}}})}};
     }
     throw runtime_error("Method not found");
 }
-#include <deque>
-#include <condition_variable>
 mutex outputLock;
 void sendReply(const J& j){
-    auto line=j.dump();
+    auto line=j.dump(-1,' ',false,J::error_handler_t::replace);
     lock_guard<mutex> lock(outputLock);
     cout<<line<<endl;
 }
@@ -239,33 +225,86 @@ void respond(const J& msg){
 struct Lane {
     mutex m;
     condition_variable cv;
-    deque<J> pending;
+    struct Job {
+        J request;
+        Clock::time_point enqueued;
+        size_t ahead;
+        uint64_t epoch;
+        bool cancelled=false;
+    };
+    deque<Job> pending;
+    session::State binding;
+    J runningId;
     bool closing=false,busy=false,bound=false;
     thread worker;
     explicit Lane(string id):worker([this,id]{
-        agentId=id;
+        session::ctx=&binding;
+        currentId=&id;
+        binding.id=id;
         if(id!="default") session::ctx->title=L"ChatGPT · "+wstring(id.begin(),id.end())+L"  ·  Esc 暂停";
-        HRESULT hr=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+        HRESULT hr=RoInitialize(RO_INIT_MULTITHREADED);
+        {
+        Runtime rt;runtime=&rt;
+        Observation memory;
+        observation=&memory;
+        imageReport=&memory.image;
         unique_lock<mutex> lock(m);
         for(;;){
-            cv.wait(lock,[&]{return closing || !pending.empty();});
+            auto ready=[&]{return closing || !pending.empty();};
+            while(rt.video.stream && !cv.wait_for(lock,chrono::milliseconds(250),ready)){
+                lock.unlock();
+                if(!binding.frame || session::paused() || !identity(target) || IsIconic(target.h) ||
+                   !IsWindowVisible(target.h))rt.video.stream.reset();
+                lock.lock();
+            }
+            cv.wait(lock,ready);
             if(pending.empty()) break;
-            auto msg=move(pending.front());pending.pop_front();
-            busy=true;
+            auto job=move(pending.front());pending.pop_front();
+            auto& msg=job.request;
+            runningId=msg.at("id");busy=true;
+            binding.cancel=job.cancelled;
             lock.unlock();
-            respond(msg);
+            rt.queued=job.ahead;
+            rt.times["queue"].add(elapsedMs(job.enqueued));
+            auto name=msg.at("params").at("name");
+            if(job.cancelled || (job.epoch!=binding.userEpoch && (name=="execute_plan" ||
+               name=="pointer" || name=="key" || name=="type_text" || name=="drag" || name=="scroll" ||
+               name=="invoke_element" || name=="set_value" || name=="perform_secondary_action" || name=="window_action"))){
+                sendReply({{"jsonrpc","2.0"},{"id",runningId},{"result",plans::response(
+                    {{"ok",false},{"error","Cancelled or user intervened while queued"}},nullptr,true)}});
+            }else{Timing timing{"request"};respond(msg);}
             lock.lock();
             busy=false;bound=target.h!=nullptr;
         }
         lock.unlock();
+        discard();
+        rt.release();runtime=nullptr;
         session::stop();
-        if(SUCCEEDED(hr)) CoUninitialize();
+        observation=nullptr;
+        }
+        session::ctx=nullptr;
+        if(SUCCEEDED(hr)) RoUninitialize();
     }){}
     bool idle(){lock_guard<mutex> lock(m);return !busy && !bound && pending.empty();}
     void submit(const J& msg){
         lock_guard<mutex> lock(m);
         check(pending.size()<64,"Agent queue full");
-        pending.push_back(msg);cv.notify_one();
+        pending.push_back({msg,Clock::now(),pending.size()+size_t(busy),binding.userEpoch.load()});cv.notify_one();
+    }
+    void cancel(const J& requestId){
+        lock_guard<mutex> lock(m);
+        if(busy && runningId==requestId){
+            binding.cancel=true;
+            lock_guard<mutex> l(session::inputLock);
+            if(session::listeners.count(&binding))binding.interrupt();
+        }
+        for(auto& job:pending)if(job.request.at("id")==requestId)job.cancelled=true;
+    }
+    void disconnect(){
+        lock_guard<mutex> lock(m);
+        binding.shutdown=true;
+        lock_guard<mutex> l(session::inputLock);
+        if(session::listeners.count(&binding))binding.interrupt();
     }
     ~Lane(){
         {lock_guard<mutex> lock(m);closing=true;cv.notify_one();}
@@ -288,8 +327,15 @@ int main(){
         J msg;
         try{
             msg=J::parse(line);
-            if(!msg.contains("id")) continue;
+            if(!msg.contains("id")){
+                if(msg.value("method","")=="notifications/cancelled"){
+                    auto& requestId=msg.at("params").at("requestId");
+                    for(auto& entry:lanes)entry.second->cancel(requestId);
+                }
+                continue;
+            }
             if(msg.value("method","")!="tools/call"){respond(msg);continue;}
+            check(msg.at("params").at("name").is_string(),"Expected tool name");
             auto args=msg.at("params").value("arguments",J::object());
             string id=args.value("agent_id","default");
             check(!id.empty() && id.size()<=32 &&
@@ -303,12 +349,21 @@ int main(){
                 check(lanes.size()<16,"16 active agents; release unused bindings");
                 lanes.emplace(id,make_unique<Lane>(id));
             }
+            // Preempt a long-running wait or drag before queuing the acknowledgement.
+            if(msg["params"].at("name")=="pause"){
+                if(args.value("all",false))SetEvent(session::emergency);
+                else{
+                    lock_guard<mutex> lock(session::inputLock);
+                    for(auto s:session::listeners)if(s->id==id)s->pause();
+                }
+            }
             lanes.at(id)->submit(msg);
         }catch(const exception& e){
             sendReply({{"jsonrpc","2.0"},{"id",msg.is_object()?msg.value("id",J(nullptr)):J(nullptr)},
                       {"error",{{"code",-32602},{"message",e.what()}}}});
         }
     }
+    for(auto& entry:lanes)entry.second->disconnect();
     lanes.clear();
     CoUninitialize();
     return 0;

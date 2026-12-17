@@ -43,7 +43,7 @@ async def test():
     async with stdio_client(params) as (r,s), ClientSession(r,s) as client:
         print((await client.initialize()).serverInfo)
         names={t.name for t in (await client.list_tools()).tools}
-        assert names==set("bind windows pointer screenshot drag scroll key type_text get_ui_tree status".split())
+        assert names>=set("bind windows pointer screenshot drag scroll key type_text get_ui_tree status".split())
         parent=u.CreateWindowExW(0x08000080,"STATIC","AI mouse test",0x80000000,
                                  30,30,300,160,None,None,None,None)
         box=u.CreateWindowExW(0,"BUTTON","Background test",0x50000003,10,10,210,40,parent,None,None,None)
