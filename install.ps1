@@ -1,0 +1,71 @@
+﻿[CmdletBinding()]
+param([switch]$CheckOnly)
+$ErrorActionPreference='Stop'
+$utf8=New-Object System.Text.UTF8Encoding($false)
+[Console]::OutputEncoding=$utf8
+$name='multi-codex-cursor'
+$root=$PSScriptRoot
+$exe=Join-Path $root 'bin\MultiCodexCursor.exe'
+$homeDir=if($env:CODEX_HOME){$env:CODEX_HOME}else{Join-Path $HOME '.codex'}
+$src=Join-Path $root "skills\$name"
+$dest=Join-Path $homeDir "skills\$name"
+$cli=(Get-Command codex.exe,codex.cmd -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+if(!$cli){throw '请先安装 Codex CLI 并加入 PATH。'}
+foreach($file in @($exe,"$root\bin\cursor.ini","$root\bin\cursor.png","$src\SKILL.md","$src\agents\openai.yaml","$root\priority.md")){
+    if(!(Test-Path -LiteralPath $file -PathType Leaf)){throw "缺少文件 $file"}
+}
+# No window is bound during the probe.
+$requests=@(
+'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"install-check","version":"1"}}}',
+'{"jsonrpc":"2.0","method":"notifications/initialized"}',
+'{"jsonrpc":"2.0","id":2,"method":"tools/list"}',
+'{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"status","arguments":{"agent_id":"setup_check"}}}'
+)
+$reply=$requests | & $exe | ForEach-Object {ConvertFrom-Json -InputObject $_}
+if($LASTEXITCODE -ne 0 -or $reply.Count -ne 3){throw 'MCP handshake failed'}
+$tools=($reply | Where-Object id -eq 2).result.tools
+foreach($tool in 'windows','bind','status','screenshot','get_ui_tree','pointer','scroll','drag','type_text','key'){
+    if(!($tools | Where-Object name -eq $tool).inputSchema.properties.agent_id){throw "Missing agent_id on $tool"}
+}
+$status=($reply | Where-Object id -eq 3).result.content[0].text | ConvertFrom-Json
+if($status.agent_id -ne 'setup_check' -or $status.bound){throw 'MCP status failed'}
+Write-Host "MCP $($status.version) | $($tools.Count) tools | agent_id OK"
+$agents=Join-Path $homeDir 'AGENTS.md'
+$override=Join-Path $homeDir 'AGENTS.override.md'
+if((Test-Path -LiteralPath $override) -and [IO.File]::ReadAllText($override).Trim()){$agents=$override}
+$old=if(Test-Path -LiteralPath $agents){[IO.File]::ReadAllText($agents)}else{''}
+$block=[IO.File]::ReadAllText("$root\priority.md").Trim()
+$pattern='(?s)<!-- multi-codex-cursor:begin -->.*?<!-- multi-codex-cursor:end -->'
+$matchesFound=[regex]::Matches($old,$pattern)
+if($matchesFound.Count -eq 1){
+    $hit=$matchesFound[0]
+    $new=$old.Remove($hit.Index,$hit.Length).Insert($hit.Index,$block)
+}elseif($old.Contains('<!-- multi-codex-cursor:')){throw 'Check duplicate or incomplete markers in AGENTS file'}
+else{$new=if($old){$old+[Environment]::NewLine+[Environment]::NewLine+$block+[Environment]::NewLine}else{$block+[Environment]::NewLine}}
+$files=@('SKILL.md','agents\openai.yaml')
+if(!$CheckOnly){
+    $backup=Join-Path $homeDir ("backups\$name\" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+    New-Item -ItemType Directory -Path $backup -Force | Out-Null
+    foreach($f in @($agents,"$homeDir\config.toml")){
+        if(Test-Path -LiteralPath $f){Copy-Item -LiteralPath $f -Destination $backup}
+    }
+    if(Test-Path -LiteralPath $dest){Copy-Item -LiteralPath $dest -Destination $backup -Recurse}
+    Write-Host "Backup $backup"
+    & $cli mcp add $name -- $exe
+    if($LASTEXITCODE -ne 0){throw 'MCP registration failed'}
+    New-Item -ItemType Directory -Path "$dest\agents" -Force | Out-Null
+    foreach($f in $files){Copy-Item -LiteralPath "$src\$f" -Destination "$dest\$f" -Force}
+    if($new -cne $old){[IO.File]::WriteAllText($agents,$new,$utf8)}
+}
+$config=(& $cli mcp get $name --json | Out-String) | ConvertFrom-Json
+if(!$config.enabled -or $config.transport.command -ne $exe){throw "MCP path mismatch. Expected $exe"}
+foreach($f in $files){
+    if([IO.File]::ReadAllText("$src\$f") -cne [IO.File]::ReadAllText("$dest\$f")){throw "Skill mismatch $f"}
+}
+$active=[IO.File]::ReadAllText($agents)
+if(!$active.Contains($block) -or [regex]::Matches($active,$pattern).Count -ne 1){throw 'Global instructions mismatch'}
+Write-Host "Verified $exe"
+Write-Host "Skill $dest"
+Write-Host "Instructions $agents"
+if(!$CheckOnly){Write-Host 'Restart Codex to load the new MCP and skill.'}
+

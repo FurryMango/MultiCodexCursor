@@ -1,0 +1,4 @@
+interface:
+  display_name: "MultiCodexCursor"
+  short_description: "优先使用独立虚拟鼠标在 Windows 后台操作窗口，支持多代理并行"
+  default_prompt: "使用 $multi-codex-cursor 在后台操作指定窗口，并验证结果。"
