@@ -17,7 +17,7 @@ async def run():
         print(len(tools), sorted(tools))
         assert tools==set(("windows bind status screenshot get_ui_tree pointer scroll drag type_text key "
             "list_apps launch_app window_action get_related_windows get_window_state find_element get_text "
-            "invoke_element set_value perform_secondary_action wait_for pause resume list_agents capture_audio performance execute_plan inspect_frame").split())
+            "invoke_element set_value perform_secondary_action wait_for pause resume list_agents capture_audio performance execute_plan inspect_frame run_policy").split())
         h=u.CreateWindowExW(0x08000080,"STATIC","MCC advanced test",0x80000000,30,30,420,210,None,None,None,None)
         edit=u.CreateWindowExW(0,"EDIT","initial",0x50800080,10,60,210,30,h,None,None,None)
         box=u.CreateWindowExW(0,"BUTTON","Toggle",0x50000003,10,10,210,40,h,None,None,None)

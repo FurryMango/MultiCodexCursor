@@ -82,6 +82,10 @@ async def test():
                 assert "2048" in captured["ocr"]["text"], captured
                 print("OCR:", captured["ocr"])
                 assert (await send("wait_for", condition="ocr_contains", contains="2048", language="en-US", region=region))["matched"]
+            # Full-window template search replaced the regional baseline.
+            # Restore it explicitly even when optional OCR is disabled.
+            restored = await send("inspect_frame", backend="wgc", region=region)
+            assert restored["frame_id"] == frame["frame_id"]
             asyncio.create_task(later(.15, lambda: u.SetWindowTextW(label, "NEW 1024")))
             r = await send("wait_for", condition="image_changed", region=region, baseline=frame["frame_id"],
                            backend="wgc", interval_ms=1900, timeout_ms=3000)
@@ -150,6 +154,48 @@ async def test():
             assert not (await send("performance"))["stream_open"]
             await send("bind",hwnd=h,pid=os.getpid(),tray=False)
             await send("inspect_frame", fail=True, template_id=frame["template_id"])
+            # Two simultaneous local models. An unchanged example cannot
+            # authorize another click, even while another lane completes.
+            roi = dict(x=305,y=199,width=16,height=16)
+            point = [dict(x=310,y=200)]
+            async def model(agent):
+                data = await send("inspect_frame",agent,backend="wgc",points=point,region=roi)
+                return dict(points=point,region=roi,examples=[dict(rgb=data["rgb"][0],action=0)],
+                            max_actions=0,actions=[])
+            a,b = await asyncio.gather(model("one"),model("two"))
+            assert all(r["ok"] for r in await asyncio.gather(
+                send("run_policy","one",request_id="watch",**a),
+                send("run_policy","two",request_id="watch",**b)))
+            await send("run_policy",fail=True,request_id="watch",**a)
+            bad = dict(a,examples=[dict(rgb=[0],action=0)])
+            await send("run_policy",fail=True,request_id="bad",**bad)
+            secret_test = dict(a,region=dict(x=260,y=80,width=12,height=12),
+                               points=[dict(x=265,y=85)],timeout_ms=500)
+            r = await send("run_policy",fail=True,request_id="private",**secret_test)
+            assert "Private sample" in r["error"],r
+            n = downs(h)
+            opts = dict(a,actions=[dict(action="click",x=310,y=200)],max_actions=3,
+                        examples=[dict(a["examples"][0],action=1)])
+            # Equidistant labels disagree. Never guess which input to send.
+            conflict = dict(opts,examples=opts["examples"]+a["examples"],timeout_ms=300)
+            r = await send("run_policy",fail=True,request_id="tie",**conflict)
+            assert r["posted"]==0 and downs(h)==n,r
+            staged = dict(opts,examples=[dict(a["examples"][0],after=1),
+                                         dict(opts["examples"][0],after=0)])
+            r = await send("run_policy",request_id="stage",**staged)
+            assert r["posted"]==1 and [e["action"] for e in r["events"]]==[1,0],r
+            await asyncio.sleep(.05)
+            n = downs(h)
+            job = asyncio.create_task(send("run_policy",fail=True,request_id="once",**opts))
+            for _ in range(100):
+                if downs(h)>n:break
+                await asyncio.sleep(.015)
+            assert (await send("run_policy","two",request_id="peer2",**b))["ok"]
+            await asyncio.sleep(.15)
+            await send("pause")
+            r = await job
+            assert r["posted"]==1 and r["backoffs"]>0 and downs(h)==n+1,r
+            await send("resume")
             print("PASS frame diff, masks, match, events, plan validation, pause, deadline, parallel lanes",
                   len(samples), "cursor stable",len(set(s[:2] for s in samples))==1,
                   "foreground stable",len(set(s[2] for s in samples))==1)
