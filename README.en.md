@@ -1,4 +1,4 @@
-# MultiCodexCursor 1.0.0
+# MultiCodexCursor 1.1.0-dev
 
 [简体中文](README.md) · **English** · [Download the v1.0.0 setup ZIP](https://github.com/FurryMango/MultiCodexCursor/releases/download/v1.0.0/MultiCodexCursor-1.0.0-Setup.zip)
 
@@ -66,9 +66,27 @@ Only one agent may bind a given top-level window. Rebinding releases the previou
 | pointer | `{"agent_id":"worker_a","x":100,"y":80,"click":false}` |
 | bind to release | `{"agent_id":"worker_a","hwnd":0,"pid":0}` |
 
+## Local visual decisions in 1.1.0-dev
+
+Build this checkout and verify that a new session lists `run_policy`. The linked v1.0.0 package predates this feature. Calibrate client coordinates and colors with inspect_frame. This read-only example waits for blue.
+
+```json
+{
+  "agent_id": "main", "request_id": "watch-01", "max_actions": 0,
+  "region": {"x": 10, "y": 10, "width": 50, "height": 20},
+  "points": [{"x": 20, "y": 15}], "actions": [],
+  "examples": [{"rgb": [42, 121, 228], "action": 0}],
+  "tolerance": 5, "timeout_ms": 3000
+}
+```
+
+- One binding per request. WGC receives frames continuously during the loop. Each round rejects UIA password points. Two shared FIFO workers classify flattened RGB vectors from 1–64 points against up to 1024 labeled examples. The local nearest-neighbor classifier uses maximum channel distance. Outliers and ties between different actions abstain. Tolerance defaults to 0 and caps at 32. A second reading must agree and may use a cached static frame. Visual agreement alone cannot prove an operation succeeded.
+- Action 0 finishes. Actions 1–16 index key, click or scroll entries with x and y. Optional after matches the posted count. The same consecutive example cannot fire again. Optional initial runs before classification. Verify the starting state first. max_actions includes initial and caps at 64. For observation use 0 with an empty action list.
+- Sampling backs off from min_interval_ms (12) to max_interval_ms (160) on unchanged samples. WGC controls the source rate. Optional settle_ms skips a known animation lead-in after each input. timeout_ms defaults to 10000 and caps at 60000. Intervention, cancellation, pause, popups, title changes or timeouts abort the loop. Inspect posted, events (zero-based example), frames, backoffs and operation_may_be_partial. Reobserve before any further action. Never replay a failed request.
+
 ## Local execution and frame analysis in 1.0.0
 
-The server exposes 28 MCP tools. The three additions below run locally without another model or API key. One agent owns one window at a time. Requests run sequentially for that agent and concurrently across agents. A server supports up to 16 active agents and 64 queued requests per agent.
+Version 1.0.0 exposes 28 MCP tools. The three additions below run locally without another model or API key. One agent owns one window at a time. Requests run sequentially for that agent and concurrently across agents. A server supports up to 16 active agents and 64 queued requests per agent.
 
 | Tool | Purpose |
 | --- | --- |

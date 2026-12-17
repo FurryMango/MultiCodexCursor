@@ -1,4 +1,4 @@
-# MultiCodexCursor 1.0.0
+# MultiCodexCursor 1.1.0-dev
 
 **简体中文** · [English](README.en.md) · [下载 v1.0.0 一键部署包](https://github.com/FurryMango/MultiCodexCursor/releases/download/v1.0.0/MultiCodexCursor-1.0.0-Setup.zip)
 
@@ -66,9 +66,27 @@ codex mcp get multi-codex-cursor --json
 | pointer | `{"agent_id":"worker_a","x":100,"y":80,"click":false}` |
 | bind 解绑 | `{"agent_id":"worker_a","hwnd":0,"pid":0}` |
 
+## 1.1.0-dev 本地视觉决策
+
+开发版提供 29 个工具，页首 v1.0.0 下载链接仍指向旧版。用当前源码构建并在新会话确认工具列表含 `run_policy`。以下只读示例等待指定像素接近蓝色。先用 `inspect_frame` 标定目标客户区及 RGB，按次更换 request_id。
+
+```json
+{
+  "agent_id": "main", "request_id": "watch-01", "max_actions": 0,
+  "region": {"x": 10, "y": 10, "width": 50, "height": 20},
+  "points": [{"x": 20, "y": 15}], "actions": [],
+  "examples": [{"rgb": [42, 121, 228], "action": 0}],
+  "tolerance": 5, "timeout_ms": 3000
+}
+```
+
+- 每次请求限一个已绑定窗口。WGC 在请求期间持续接收画面。每轮检查 UIA 密码区域，拒绝采样其中的点。1–64 个点按顺序展开为 RGB 数组，最多 1024 个样本。共享的两条 FIFO 工作线程只处理向量，代理各自保存模型、捕获和输入状态。1-NN 使用最大通道差，tolerance 默认为 0，上限 32。超限或不同动作等距时等待。确认读数须命中同一样本，静止窗口可使用缓存帧。视觉匹配不能证明业务操作成功。
+- action 为 0 表示完成，1–16 指向 actions 中从 1 开始计数的 key、click 或 scroll，均需 x、y。可用 after 限制样本仅在已投递指定次数时有效。索引相同的连续匹配不会重发。initial 会在第一次识别前无条件尝试输入，只能在已核验起始状态时使用。max_actions 包含 initial，上限 64。只读时传 0 和空动作列表。只在已授权且可安全重复观察的界面上使用。
+- 初始轮询间隔 min_interval_ms 默认 12，静止时逐步增至 max_interval_ms 默认 160，样本变化后恢复。settle_ms 可跳过已知的动画开头，默认 0。调整的是采样频率，系统帧率由 WGC 决定。timeout_ms 默认 10000，上限 60000。暂停、用户介入、取消、弹窗、标题变化或超时中止。查看 posted、events、frames、backoffs、operation_may_be_partial 并重新观察。events.example 从 0 开始。禁止重放失败请求。
+
 ## 1.0.0 后台执行和画面分析
 
-当前共 28 个 MCP 工具。新增的三个工具都在本机运行，无需额外的模型或 API 密钥。每条代理通道仍然独占一个窗口，同一条通道按顺序执行不同请求。不同通道并行运行。服务最多保留 16 条活动通道，每条最多排队 64 个请求。
+1.0.0 共 28 个 MCP 工具。新增的三个工具都在本机运行，无需额外的模型或 API 密钥。每条代理通道仍然独占一个窗口，同一条通道按顺序执行不同请求。不同通道并行运行。服务最多保留 16 条活动通道，每条最多排队 64 个请求。
 
 | 工具 | 用途 |
 | --- | --- |

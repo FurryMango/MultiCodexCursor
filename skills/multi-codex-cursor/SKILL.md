@@ -40,3 +40,8 @@ description: Windows 桌面界面操作首选。用户要求控制应用、点�
 - 流程可能弹出对话框、需要登录、可能提交敏感内容或造成不可逆操作时，应在相应步骤前拆开计划并按用户授权处理。遇到 isError、ok=false、用户介入或画面失效，先核验已完成的步骤，禁止整段重放或自动恢复。计划不会切换绑定。仅解绑自己的通道。
 - 画面变化用 inspect_frame 的 region、since 和 include_image。若 reset=true，按新基线处理。纯画布可用 image_equals + baseline=frame_id 验证同区域，或用 image_changed、image_stable 和 animation_finished 等待。需要文字时先用 UIA，再按需对小区域启用 ocr=true。画面和文字都可能含隐私。仅在明确授权范围内采样，保持默认密码遮挡。
 - speed 默认为 smooth，fast 或 instant 可缩短动画和拖动间隔。performance 仅统计当前代理的本地耗时。它无法反映网络、模型推理或网页是否完成。始终保留后台输入及真实鼠标键盘保护。
+
+## 1.1.0-dev 本地视觉循环
+
+- 当前连接列出 run_policy 时，已获授权、状态明确且可安全自动执行的重复任务可用本地分类。先用 inspect_frame 校准 points。examples.rgb 按点展开 RGB。action=0 停止，正数从 1 索引 actions 中的 key、click、scroll。after 可限定已投递次数。观察用 max_actions=0 和空 actions。每次传唯一 request_id、agent_id、region、points 和短超时。
+- initial 会直接投递，只有起点已核验时才传。按已知动画调整 settle_ms。用户介入、匹配失败或超时时检查 posted 和 events，重新观察，不重放。颜色可能碰巧相同。登录、外发、支付、删除或涉及敏感数据的步骤不能单靠颜色决策。
