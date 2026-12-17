@@ -1,5 +1,7 @@
 # MultiCodexCursor 0.4.0
 
+**简体中文** · [English](README.en.md) · [下载 Windows x64 一键部署包](https://github.com/FurryMango/MultiCodexCursor/releases/download/v0.4.0/MultiCodexCursor-0.4.0-Setup.zip)
+
 Windows x64 的后台窗口操作服务，使用 C++17、Win32、GDI+ 和 MCP stdio。让 Codex 在指定窗口中点击、拖动、输入、读取控件并验证结果，同时尽量让你继续使用真实鼠标。不同代理可以并行操作不同窗口。
 
 ![透明光标与蓝色光晕](bin/cursor.png)
