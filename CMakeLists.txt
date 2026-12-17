@@ -38,10 +38,19 @@ if(BUILD_TESTING)
     add_test(NAME ${test} COMMAND test_${test})
   endforeach()
   target_link_libraries(test_frame PRIVATE msimg32)
-  foreach(test IN ITEMS mcp multi)
+  mcc_target(test_window_fixture tests/window_fixture.cpp)
+  add_test(NAME window COMMAND Python3::Interpreter -B
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_window.py" "$<TARGET_FILE:MultiCodexCursor>" "$<TARGET_FILE:test_window_fixture>")
+  set_tests_properties(window PROPERTIES RUN_SERIAL TRUE TIMEOUT 50)
+  mcc_target(test_control src/main.cpp)
+  target_compile_definitions(test_control PRIVATE MCC_TEST_CONTROL)
+  add_test(NAME lifecycle COMMAND Python3::Interpreter -B
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lifecycle.py" "$<TARGET_FILE:test_control>")
+  set_tests_properties(lifecycle PROPERTIES RUN_SERIAL TRUE TIMEOUT 45)
+  foreach(test IN ITEMS mcp multi advanced realtime)
     add_test(NAME ${test} COMMAND Python3::Interpreter -B
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_${test}.py" "$<TARGET_FILE:MultiCodexCursor>")
-    set_tests_properties(${test} PROPERTIES RUN_SERIAL TRUE TIMEOUT 60)
+    set_tests_properties(${test} PROPERTIES RUN_SERIAL TRUE TIMEOUT 120)
   endforeach()
 endif()
 
