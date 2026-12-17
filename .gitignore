@@ -1,0 +1,23 @@
+# Local builds and IDE state
+/build/
+/cmake-build-*/
+/.idea/
+/.vs/
+/out/
+CMakeUserPresets.json
+*.obj
+*.o
+*.pdb
+*.log
+
+# Preserve the shipped executable and cursor assets.
+/bin/*
+!/bin/MultiCodexCursor.exe
+!/bin/cursor.png
+!/bin/cursor.ini
+
+# Python test environment
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
