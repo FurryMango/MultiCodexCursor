@@ -52,7 +52,7 @@ auto locate(int x,int y){
 #include <sstream>
 #include <deque>
 #include <condition_variable>
-constexpr char version[]="1.0.0";
+constexpr char version[]="1.1.0-dev";
 wstring wide(const string& s){
     if(s.empty())return {};
     check(s.size()<=131072 && s.find('\0')==string::npos,"Invalid string");
@@ -189,6 +189,7 @@ J dispatch(const J& msg){
             if(p.at("name")=="screenshot"||p.at("name")=="get_window_state")
                 return view(p.at("name"),p.value("arguments",J::object()));
             const auto args=p.value("arguments",J::object());
+            if(p.at("name")=="run_policy")return policy::run(args,policySchema(),planSchema());
             if(p.at("name")=="execute_plan")return plans::execute(args,planSchema());
             if(p.at("name")=="inspect_frame"){
                 J image;
@@ -267,7 +268,7 @@ struct Lane {
             rt.queued=job.ahead;
             rt.times["queue"].add(elapsedMs(job.enqueued));
             auto name=msg.at("params").at("name");
-            if(job.cancelled || (job.epoch!=binding.userEpoch && (name=="execute_plan" ||
+            if(job.cancelled || (job.epoch!=binding.userEpoch && (name=="execute_plan" || name=="run_policy" ||
                name=="pointer" || name=="key" || name=="type_text" || name=="drag" || name=="scroll" ||
                name=="invoke_element" || name=="set_value" || name=="perform_secondary_action" || name=="window_action"))){
                 sendReply({{"jsonrpc","2.0"},{"id",runningId},{"result",plans::response(

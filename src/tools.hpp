@@ -2,6 +2,7 @@
 J objectSpec(J props,J required=J::array()){
     return {{"type","object"},{"properties",move(props)},{"required",move(required)},{"additionalProperties",false}};
 }
+#include "policy.hpp"
 J speedSpec(){return {{"type","string"},{"enum",{"smooth","fast","instant"}}};}
 J toolsList(){
     J n={{"type","integer"},{"minimum",0}},num={{"type","integer"}},b={{"type","boolean"}},s={{"type","string"}};
@@ -77,6 +78,8 @@ J toolsList(){
         {"save_template",b},{"template_id",s},{"tolerance",n},{"ocr",b},{"language",s},
         {"points",{{"type","array"},{"items",point},{"maxItems",256}}}};
     add("inspect_frame","Masked local frame analysis. since=last frame_id returns changed tile bounds and optional PNG delta. Sample RGB points in client pixels. Save a <=512px template or match its ID. OCR uses installed language packs.",vision);
+    add("run_policy","Bound WGC loop. Flat RGB prototypes in points order. action 0 stops, 1..N indexes actions. Optional after limits an example to that posted action count. initial is unconditional. settle_ms skips a known animation lead-in after each input. Use max_actions=0 and empty actions to observe only. Unknown or unchanged samples wait. Never replay on error.",
+        policy::schema(point,region),{"request_id","region","points","examples","actions","max_actions"});
     add("performance","Numeric lane timings, queue and frame counters. No model or network timings.");
     vision.erase("include_image");
     auto step=vision;
@@ -106,6 +109,14 @@ J toolsList(){
     return J{{"tools",move(tools)}};
 }
 
+const J& policySchema(){
+    static const J spec=[](){
+        auto list=toolsList();
+        for(auto& t:list.at("tools"))if(t.at("name")=="run_policy")return J(t.at("inputSchema"));
+        throw runtime_error("Policy schema unavailable");
+    }();
+    return spec;
+}
 const J& planSchema(){
     static const J schema=[](){
         auto list=toolsList();
