@@ -36,7 +36,7 @@ async def run():
         async def send(name,/,fail=False,**kw):
             res=await asyncio.wait_for(client.call_tool(name,dict(agent_id='integration',**kw)),15)
             assert res.isError==fail,(name,str(res.content)[:200])
-            if fail:return
+            if fail:return res.content[0].text
             return json.loads(res.content[0].text)
         try:
             await send("bind",hwnd=h,pid=os.getpid(),tray=False,task="tests")
@@ -100,6 +100,41 @@ async def run():
             assert (await send('wait_for',condition='element_exists',name='absent',timeout_ms=150))['timed_out']
             check=await send("pointer",**xy,action="hover",verify=dict(condition="window_appears",title="MCC advanced test"))
             assert check["verification"]["matched"]
+            async def mode(value, remember=False):
+                await send("bind",hwnd=h,pid=os.getpid(),tray=False,input_mode=value,remember_mode=remember)
+                return (await send("status"))["input"]
+            await send("bind",True,hwnd=h,pid=os.getpid(),input_mode="invalid")
+            assert (await mode("pseudo_focus",True))["monitor_ready"]
+            info=await mode("auto")
+            assert info["cached"] and info["route"]=="pseudo_focus"
+            create=c.windll.kernel32.CreateMutexW
+            create.restype=c.c_void_p
+            lease=create(None,False,"Local\\MultiCodexCursor.Focus."+str(os.getpid()))
+            assert lease
+            try:
+                reason=await send("key",True,x=330,y=130,key="left")
+                diag=(await send("status"))["input"]
+                assert diag["failure"]=="conflict",(reason,diag)
+            finally:
+                c.windll.kernel32.CloseHandle(c.c_void_p(lease))
+            messages.clear()
+            res=await send("key",x=330,y=130,key="left")
+            assert res["input_method"]=="pseudo_focus"
+            await asyncio.sleep(.08)
+            received=[m for hwnd,m,_ in messages if hwnd==h and m in (7,8,256,257)]
+            assert received==[7,256,257,8],received
+            assert (await send("status"))["input"]["pulses"]==1
+            await send("pointer",True,x=330,y=130,action="down")
+            await mode("accessibility")
+            await send("pointer",True,x=330,y=130,action="click")
+            button=u.CreateWindowExW(0,"BUTTON","Invoke focus test",0x50000000,12,112,185,32,h,None,None,None)
+            assert button
+            found=await send("find_element",name="Invoke focus test")
+            resp=await send("pointer",element_id=found["matches"][0]["element_id"],
+                            state_id=found["state_id"],action="click")
+            assert resp["accepted"] and (await send("status"))["input"]["last_method"]=="accessibility"
+            assert (await mode("background",True))["route"]=="background"
+            assert (await mode("auto"))["route"]=="background"
             await send("window_action",action="minimize")
             await asyncio.sleep(.25)
             assert (await send("window_action",action="inspect"))["minimized"]
