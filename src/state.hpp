@@ -11,6 +11,10 @@ string layout(const Elements& data){
     win.erase("foreground");
     return digest(J::array({win,data.flat}));
 }
+string documentStamp(const Elements& tree){
+    check(tree.documentAvailable,"No readable UIA Document TextPattern. Check include_text and max_nodes.");
+    return "doc-"+digest(J::array({uintptr_t(target.h),target.pid,tree.document}));
+}
 void discard(){
     observation->snapshot.clear();observation->signature.clear();
     observation->elements=Elements{};
@@ -75,6 +79,9 @@ J observeTree(const string& name,const J& a){
         return J{{"matches",page},{"total",matches.size()},{"limited",observation->elements.limited},{"state_id",observation->snapshot}};
     }
     auto result=observation->elements.report();
+    reportCloak(result,isCloaked(target.h));
+    result["document_available"]=observation->elements.documentAvailable;
+    if(observation->elements.documentAvailable)result["document_id"]=documentStamp(observation->elements);
     result["state_id"]=observation->snapshot;
     return result;
 }
@@ -97,6 +104,9 @@ J view(const string& name,const J& a){
         metadata["screenshot"]=observation->image;
         metadata["screenshot"]["id"]=observation->snapshot;
         content.push_back(move(image));
+        // Preserve the image at content[0] for clients requesting a plain PNG.
+        if(!state && !a.value("metadata",false) && observation->image.value("cloaked",false))
+            content.push_back({{"type","text"},{"text",observation->image.dump()}});
     }
     if(state && a.value("include_related",false)){
         metadata["related"]=J::array();

@@ -10,7 +10,7 @@ bool privateNode(IUIAutomationElement* e){
     BOOL pass=TRUE;
     return FAILED(e->get_CurrentIsPassword(&pass)) || pass;
 }
-string elementText(IUIAutomationElement* e,bool selection,bool strict=false){
+string elementText(IUIAutomationElement* e,bool selection,bool strict=false,bool* readRange=nullptr){
     check(!privateNode(e),"Password or unavailable element");
     BSTR b=nullptr;
     auto text=pattern<IUIAutomationTextPattern>(e,UIA_TextPatternId);
@@ -23,7 +23,10 @@ string elementText(IUIAutomationElement* e,bool selection,bool strict=false){
                 if(n)ranges->GetElement(0,&range);
             }
         }else text->get_DocumentRange(&range);
-        if(range && SUCCEEDED(range->GetText(32768,&b)))return utf8(b,32768);
+        if(range && SUCCEEDED(range->GetText(32768,&b))){
+            if(readRange)*readRange=true;
+            return utf8(b,32768);
+        }
     }
     if(!selection){
         auto value=pattern<IUIAutomationValuePattern>(e,UIA_ValuePatternId);
@@ -40,6 +43,7 @@ struct Elements {
     vector<Element> nodes;
     J flat=J::array(),selected=J::array(),focus=nullptr,root;
     string selection,document;
+    bool documentAvailable=false;
     POINT origin{};
     bool limited=false,details=false;
     int limit=150;
@@ -71,7 +75,8 @@ struct Elements {
             BOOL sel=FALSE;
             if(item && SUCCEEDED(item->get_CurrentIsSelected(&sel)) && sel)selected.push_back(index);
             if(focused)selection=elementText(node,true);
-            if(kind==UIA_DocumentControlTypeId && document.empty())document=elementText(node,false);
+            if(kind==UIA_DocumentControlTypeId && !documentAvailable)
+                document=elementText(node,false,false,&documentAvailable);
         }
         flat.push_back(result);
         result["children"]=J::array();
@@ -136,6 +141,36 @@ struct Observation {
 };
 thread_local Observation* observation=nullptr;
 
+// The range is private to this request. Moving its endpoints does not move
+// the keyboard caret or change the user's selection.
+template<class Range> void lastCharacter(Range* range){
+    check(SUCCEEDED(range->MoveEndpointByRange(TextPatternRangeEndpoint_Start,
+          range,TextPatternRangeEndpoint_End)),"Cannot collapse document range");
+    int moved=0;
+    check(SUCCEEDED(range->MoveEndpointByUnit(TextPatternRangeEndpoint_Start,
+          TextUnit_Character,-1,&moved)) && moved==-1,"No final character in document");
+}
+HRESULT scrollDocument(IUIAutomationElement* e,const J& a,bool byText){
+    auto text=pattern<IUIAutomationTextPattern>(e,UIA_TextPatternId);
+    ComPtr<IUIAutomationTextRange> range;
+    check(text && SUCCEEDED(text->get_DocumentRange(&range)) && range,"Document range unavailable");
+    if(byText){
+        auto part=wide(a.at("contains").get<string>());
+        check(!part.empty() && part.size()<=32768,"Expected nonempty bounded text");
+        BSTR query=SysAllocStringLen(part.data(),UINT(part.size()));
+        check(query!=nullptr,"Cannot allocate search string");
+        ComPtr<IUIAutomationTextRange> found;
+        auto hr=range->FindText(query,TRUE,FALSE,&found);
+        SysFreeString(query);
+        check(SUCCEEDED(hr) && found,"Text range not found");
+        range.Swap(found);
+    }else lastCharacter(range.Get());
+    session::guard();
+    validate();
+    check(!privateNode(e),"Private document");
+    return range->ScrollIntoView(FALSE);
+}
+
 J elementAction(const string& name,const J& a){
     int index=a.at("element_id").get<int>();
     check(index>=0 && index<(int)observation->elements.nodes.size(),"Observe the element first");
@@ -174,6 +209,9 @@ J elementAction(const string& name,const J& a){
     }else if(action=="select" || action=="add_to_selection" || action=="remove_from_selection"){
         auto p=pattern<IUIAutomationSelectionItemPattern>(e.Get(),UIA_SelectionItemPatternId);
         if(p)hr=action=="select"?p->Select():action=="add_to_selection"?p->AddToSelection():p->RemoveFromSelection();
+    }else if(action=="scroll_document_end" || action=="scroll_text_into_view"){
+        check(current.flat[index]["control_type_id"]==UIA_DocumentControlTypeId,"Expected UIA Document");
+        hr=scrollDocument(e.Get(),a,action=="scroll_text_into_view");
     }else if(action=="scroll_into_view"){
         auto p=pattern<IUIAutomationScrollItemPattern>(e.Get(),UIA_ScrollItemPatternId);
         if(p)hr=p->ScrollIntoView();

@@ -40,10 +40,10 @@ J toolsList(){
     add("get_related_windows","List owned dialogs, popups and menus. Rebind separately to operate.");
     J capture={{"region",region},{"max_width",n},{"backend",choice({"auto","wgc","print"})},{"metadata",b},
         {"redact_passwords",b},{"max_nodes",n}};
-    add("screenshot","Capture client PNG. Default auto uses WGC then PrintWindow. metadata adds origin/scale and state_id.",capture);
+    add("screenshot","Capture client PNG. Default auto uses WGC then PrintWindow. Cloaked frames may be stale and append warning metadata. metadata adds origin/scale and state_id.",capture);
     for(auto key:{"include_ui_tree","include_screenshot","include_text","include_related"})capture[key]=b;
     add("get_window_state","Observe layout, focus, text, PNG and optional associated windows. Use returned state_id for actions.",capture);
-    add("get_ui_tree","UIA control tree with element_id and state_id. Max 500 nodes.",{{"max_nodes",n},{"include_text",b}});
+    add("get_ui_tree","UIA control tree with element_id and state_id. include_text provides document_text and document_id even when pixels freeze, if supported. Max 500 nodes.",{{"max_nodes",n},{"include_text",b}});
     add("find_element","Find UIA elements by name, automation ID, localized type or numeric control_type_id.",filter);
     J element={{"element_id",n},{"state_id",s}};
     J required={"element_id","state_id"};
@@ -53,8 +53,9 @@ J toolsList(){
     auto set=element;
     set["value"]=s;
     add("set_value","Replace editable value via UIA ValuePattern.",set,{"element_id","state_id","value"},true);
-    element["action"]=choice({"invoke","toggle","select","expand","collapse","add_to_selection","remove_from_selection","scroll_into_view"});
-    add("invoke_element","Invoke an observed UIA element by index, optionally specify its pattern.",element,required,true);
+    element["action"]=choice({"invoke","toggle","select","expand","collapse","add_to_selection","remove_from_selection","scroll_into_view","scroll_document_end","scroll_text_into_view"});
+    element["contains"]=s;
+    add("invoke_element","Invoke an observed UIA element. For a Document, explicitly scroll_document_end or scroll_text_into_view with contains (last exact match). This may change scroll position. Re-read the tree.",element,required,true);
     add("perform_secondary_action","Run an explicit secondary UIA pattern.",element,{"element_id","state_id","action"},true);
     J xy={{"x",n},{"y",n}}, coords={"x","y"};
     auto ptr=xy;
@@ -72,7 +73,7 @@ J toolsList(){
     add("key","Single key, F1-F12, native Edit Ctrl+A/Z/C/X/V (private clipboard), or matching enabled native menu accelerator. No global input.",xy,{"x","y","key"},true);
     xy.erase("key");xy["text"]=s;
     add("type_text","Post Unicode characters without focusing or clearing a control.",xy,{"x","y","text"},true);
-    add("wait_for","Event-driven wait with polling fallback. Visual baselines come from inspect_frame.frame_id. motion counts visual changes. animation_finished requires motion then stability.",wait,{"condition"});
+    add("wait_for","Event-driven wait with polling fallback. For UIA Documents use document_contains with contains or document_changed with optional document_id as baseline. Visual baselines come from inspect_frame.frame_id. motion counts visual changes. animation_finished requires motion then stability.",wait,{"condition"});
     J point=objectSpec({{"x",n},{"y",n}},{"x","y"});
     J vision={{"region",region},{"backend",wait["backend"]},{"max_width",n},{"since",s},{"include_image",b},
         {"save_template",b},{"template_id",s},{"tolerance",n},{"ocr",b},{"language",s},
@@ -84,7 +85,7 @@ J toolsList(){
     vision.erase("include_image");
     auto step=vision;
     for(auto key:{"x","y","to_x","to_y"})step[key]=n;
-    for(auto key:{"key","text","value"})step[key]=s;
+    for(auto key:{"key","text","value","contains"})step[key]=s;
     step["action"]={{"type","string"},{"enum",plans::actions}};
     step["axis"]=scroll["axis"];
     step["button"]=ptr["button"];

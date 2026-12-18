@@ -144,6 +144,7 @@ J run(const J& a,const J& spec,const J& planSpec){
     int confirmations=0;
     bool pending=false;
     auto send=[&](const J& step){
+        check(!isCloaked(target.h),"DWM cloaked. Cannot act on potentially stale pixels.");
         check(posted<limit,"Action budget exhausted");
         plan.inputStep(step,step.at("action"));
         previous.clear();

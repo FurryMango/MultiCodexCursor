@@ -20,15 +20,30 @@ void validate(){
     check(target.h && session::ctx->frame && inspect(target.h).key()==target.key(),"Bind or rebind a valid window");
 }
 
+// A DWM-cloaked window can keep serving an old surface from both
+// PrintWindow and WGC. An unchanged visible window alone proves nothing.
+bool isCloaked(HWND hwnd){
+    DWORD flags=0;
+    return hwnd && SUCCEEDED(DwmGetWindowAttribute(hwnd,DWMWA_CLOAKED,&flags,sizeof(flags))) && flags!=0;
+}
+void reportCloak(J& meta,bool cloaked){
+    meta["cloaked"]=cloaked;
+    if(cloaked){
+        meta["frame_may_be_stale"]=true;
+        meta["capture_warning"]="DWM cloaked. Verify via get_ui_tree(include_text=true) and wait_for(document_changed).";
+    }
+}
 J status(){
     bool valid=false;
     try{validate();valid=true;}catch(const runtime_error&){}
-    return J{{"version",version},{"server_pid",GetCurrentProcessId()},
+    J result={{"version",version},{"server_pid",GetCurrentProcessId()},
              {"speed",session::ctx->speed==session::Speed::smooth?"smooth":session::ctx->speed==session::Speed::fast?"fast":"instant"},{"bound",target.h!=nullptr},{"valid",valid},{"hwnd",uintptr_t(target.h)},
              {"pid",target.pid},{"width",target.width},{"height",target.height},
              {"manual_pause",session::ctx->manual.load()},{"emergency",session::stopped()},
              {"paused",session::paused()},{"cursor",{LOWORD(session::ctx->coords.load()),HIWORD(session::ctx->coords.load())}},{"indicator_visible",session::ctx->visible.load()},{"cursor_visible",session::ctx->shown.load()},{"agent_id",*currentId},
              {"foreground",valid && target.h==GetForegroundWindow()}};
+    if(valid)reportCloak(result,isCloaked(target.h));
+    return result;
 }
 
 struct Capture {
@@ -47,6 +62,7 @@ thread_local J* imageReport=nullptr;
 Patch readPatch(const J& args,const J& masks,J& infoOut){
     Timing timer{"capture"};
     validate();
+    bool cloaked=isCloaked(target.h);
     int w=target.width,h=target.height;
     check(w>0 && h>0 && 1LL*w*h<=24000000,"Unsupported client dimensions");
     check(!IsHungAppWindow(target.h),"Target not responding");
@@ -87,6 +103,7 @@ Patch readPatch(const J& args,const J& masks,J& infoOut){
     auto region=args.value("region",J::object());
     int x=region.value("x",0),y=region.value("y",0),cw=region.value("width",w),ch=region.value("height",h);
     check(x>=0 && y>=0 && cw>0 && ch>0 && x<=w-cw && y<=h-ch,"Invalid capture region");
+    reportCloak(infoOut,cloaked || isCloaked(target.h));
     infoOut["backend"]=used?"wgc":"print";
     infoOut["uniform"]=flat();
     infoOut["redacted"]=masks.size();

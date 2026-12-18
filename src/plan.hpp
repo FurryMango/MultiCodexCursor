@@ -5,7 +5,7 @@ namespace plans {
 const set<string> actions={"click","double_click","move","hover","scroll","drag","key","type_text",
     "activate","invoke_element","set_value","wait_for","if","stop","delay","inspect_frame","screenshot"};
 const set<string> conditions={"window_appears","window_closed","popup_appears","element_exists","element_disappears",
-    "title_changed","title_contains","text_changed","text_contains","ui_stable","image_changed","image_equals",
+    "title_changed","title_contains","document_changed","document_contains","text_changed","text_contains","ui_stable","image_changed","image_equals",
     "image_stable","motion","animation_finished","template_present","ocr_contains"};
 
 bool hasFilter(const J& a){
@@ -53,7 +53,7 @@ void conditionCheck(const J& a){
     if(c=="window_appears")check(a.contains("pid") || !a.value("title","").empty(),"Specify PID or title");
     if(c=="image_equals")check(!a.value("baseline","").empty(),"image_equals needs a frame_id baseline");
     if(c=="template_present")check(!a.value("template_id","").empty(),"Missing template_id");
-    if(c=="title_contains" || c=="text_contains" || c=="ocr_contains")check(!a.value("contains","").empty(),"Empty contains");
+    if(c=="title_contains" || c=="document_contains" || c=="text_contains" || c=="ocr_contains")check(!a.value("contains","").empty(),"Empty contains");
 }
 void validateList(const J& list,const J& stepSchema,int depth,int& count){
     check(list.is_array() && depth<=3,"Invalid plan or excessive nesting");
@@ -62,6 +62,8 @@ void validateList(const J& list,const J& stepSchema,int depth,int& count){
         precheck(s,stepSchema);
         const string act=s.at("action");
         check(actions.count(act),"Unsupported step");
+        if(s.value("pattern","")=="scroll_text_into_view")
+            check(!s.value("contains","").empty(),"Missing scroll target text");
         bool conditional=act=="if" || act=="wait_for";
         bool read=conditional || act=="delay" || act=="stop" || act=="inspect_frame" || act=="screenshot";
         check(conditional==s.contains("condition"),"Use a condition only with if or wait_for");

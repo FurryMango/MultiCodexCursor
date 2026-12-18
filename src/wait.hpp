@@ -3,7 +3,7 @@
 #include "vision.hpp"
 
 bool deltaCondition(string c){
-    return c=="title_changed" || c=="text_changed" || c=="image_changed";
+    return c=="title_changed" || c=="document_changed" || c=="text_changed" || c=="image_changed";
 }
 bool visualCondition(string c){
     return c=="image_equals" || c=="image_changed" || c=="image_stable" || c=="animation_finished" || c=="motion" || c=="template_present" || c=="ocr_contains";
@@ -26,7 +26,10 @@ J baselineFor(J condition){
         J info=J::object();
         condition["baseline"]=vision::fingerprint(vision::observe(condition,info)).id;
     }else if(c=="title_changed")condition["baseline"]=titleOf(target.h);
-    else if(c=="text_changed"){
+    else if(c=="document_changed"){
+        Elements t;t.scan(true,condition.value("max_nodes",150));
+        condition["baseline"]=documentStamp(t);
+    }else if(c=="text_changed"){
         Elements t;t.scan(false,condition.value("max_nodes",150));
         condition["baseline"]=textStamp(t);
     }
@@ -45,6 +48,7 @@ J waitFor(const J& a){
     Timing timer{"wait"};
     const string c=a.at("condition");
     const bool visual=visualCondition(c);
+    const bool document=c=="document_changed" || c=="document_contains";
     const bool stable=c=="ui_stable" || c=="image_stable" || c=="animation_finished";
     const auto start=Clock::now();
     int timeout=clamp(a.value("timeout_ms",5000),1,60000);
@@ -80,6 +84,7 @@ J waitFor(const J& a){
             }else if(visual){
                 J meta=J::object();
                 auto p=vision::observe(a,meta);
+                check(!meta.value("cloaked",false),"DWM cloaked. Cannot verify stale pixels. Use document_changed or document_contains.");
                 wgc=meta["backend"]=="wgc";
                 if(c=="template_present")ok=vision::match(p,a.at("template_id"),a.value("tolerance",0))["matched"];
                 else if(c=="ocr_contains"){
@@ -90,8 +95,15 @@ J waitFor(const J& a){
                 }else stamp=vision::fingerprint(p).id;
             }else{
                 if(!attempt && timeout>1)events.subscribe();
-                Elements t;t.scan(false,a.value("max_nodes",150));
-                if(c=="element_exists"||c=="element_disappears"){
+                Elements t;t.scan(document,a.value("max_nodes",150));
+                if(document){
+                    stamp=documentStamp(t);
+                    if(c=="document_contains"){
+                        auto part=a.at("contains").get<string>();
+                        check(!part.empty(),"Empty document condition");
+                        ok=t.document.find(part)!=string::npos;
+                    }
+                }else if(c=="element_exists"||c=="element_disappears"){
                     bool found=!t.find(a).empty();
                     ok=c=="element_exists"?found:(!found && !t.limited);
                 }else if(c=="ui_stable")stamp=layout(t);
@@ -120,6 +132,7 @@ J waitFor(const J& a){
         if(ok || elapsed>=timeout){
             J r={{"matched",ok},{"timed_out",!ok},{"elapsed_ms",elapsed},{"checks",attempt+1},
                  {"event_wakes",wakes},{"changes",changes},{"uia_subscribed",events.structure||events.properties}};
+            if(document)r["document_id"]=stamp;
             if(visual && !stamp.empty())r["frame_id"]=stamp;
             return r;
         }
