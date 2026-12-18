@@ -27,7 +27,7 @@ option(BUILD_TESTING "Build native tests and run Windows MCP integration tests" 
 if(BUILD_TESTING)
   enable_testing()
   find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
-  foreach(test IN ITEMS frame routing)
+  foreach(test IN ITEMS frame routing document)
     mcc_target(test_${test} tests/test_${test}.cpp)
     # These tests use assert even in Release builds.
     if(MSVC)
