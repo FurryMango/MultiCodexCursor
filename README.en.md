@@ -1,6 +1,6 @@
-# MultiCodexCursor 1.3.0-dev
+# MultiCodexCursor 1.3.0
 
-[简体中文](README.md) · **English** · [Download the v1.0.0 setup ZIP](https://github.com/FurryMango/MultiCodexCursor/releases/download/v1.0.0/MultiCodexCursor-1.0.0-Setup.zip)
+[简体中文](README.md) · **English** · [Download the v1.3.0 setup ZIP](https://github.com/FurryMango/MultiCodexCursor/releases/download/v1.3.0/MultiCodexCursor-1.3.0-Setup.zip)
 
 MultiCodexCursor lets Codex inspect and operate Windows apps while you keep using your mouse. Each agent gets a virtual pointer and can work in its own window. The C++17 server uses Win32 window messages, GDI+ overlays and MCP over stdio. Apps may still take focus or ignore background input.
 
@@ -81,15 +81,15 @@ Call execute_plan on an existing binding. Choose steps or a. Both forms use full
 - inspect_frame with include_image=true and auto_delta=true tracks delivered images. Apply origin and client_per_pixel, replacing the image on reset. Omit since. Refresh occurs every 30 observations or at 75% bounding area. Use backend=wgc and watch=true to prepare a fixed region on idle lane ticks. watch=false stops preparation and unbinding clears caches. OCR retains up to eight results keyed by masked pixels, geometry and language. adaptive=true estimates stability from observed intervals. Verify important outcomes explicitly.
 - performance reports per-lane traffic, samples, hits and timing. Measure end-to-end latency on the client. Idle perception adds load. Prefer wait_for for static tasks.
 
-## Background input compatibility in 1.2.0-dev
+## Background input compatibility
 
 Set input_mode on bind. The default background retains window messages. accessibility requires UIA for input. A single left click with element_id and state_id or a plan click with a selector prefers Invoke in auto and accessibility. Auto uses background for other input unless an explicit mode was stored with remember_mode=true for the executable path and window class. Store background to revert. Up to 64 preferences live in server memory.
 
 pseudo_focus posts WM_SETFOCUS to a control and attempts a matching WM_KILLFOCUS unless real focus intervenes. Concurrent pulses for one process are rejected. QQ, WeChat, Chrome, Edge and Chrome_WidgetWin hosts use notifications for keyboard and text only. Use atomic clicks or drag. No input queue attachment or global mouse injection. Applications may ignore notifications or activate themselves. Non-default routes monitor target foreground changes and pause on takeover. Same-process owned file dialogs also trigger the monitor. It stops subsequent input and cannot undo an activation. Inspect status.input for the profile, effective method, scoped GUI handles, pulses, failure and foreground_alert. Test a harmless control and verify the result. Do not replay uncertain actions.
 
-## Local visual decisions in 1.1.0-dev
+## Local visual decisions
 
-Build this checkout and verify that a new session lists `run_policy`. The linked v1.0.0 package predates this feature. Calibrate client coordinates and colors with inspect_frame. This read-only example waits for blue.
+The v1.3.0 setup ZIP includes 29 tools. After installation, verify that a new session lists `run_policy`. Calibrate client coordinates and colors with inspect_frame. This read-only example waits for blue.
 
 ```json
 {
@@ -105,9 +105,9 @@ Build this checkout and verify that a new session lists `run_policy`. The linked
 - Action 0 finishes. Actions 1–16 index key, click or scroll entries with x and y. Optional after matches the posted count. The same consecutive example cannot fire again. Optional initial runs before classification. Verify the starting state first. max_actions includes initial and caps at 64. For observation use 0 with an empty action list.
 - Sampling backs off from min_interval_ms (12) to max_interval_ms (160) on unchanged samples. WGC controls the source rate. Optional settle_ms skips a known animation lead-in after each input. timeout_ms defaults to 10000 and caps at 60000. Intervention, cancellation, pause, popups, title changes or timeouts abort the loop. Inspect posted, events (zero-based example), frames, backoffs and operation_may_be_partial. Reobserve before any further action. Never replay a failed request.
 
-## Local execution and frame analysis in 1.0.0
+## Local execution and frame analysis
 
-Version 1.0.0 exposes 28 MCP tools. The three additions below run locally without another model or API key. One agent owns one window at a time. Requests run sequentially for that agent and concurrently across agents. A server supports up to 16 active agents and 64 queued requests per agent.
+The three tools below run locally without another model or API key. One agent owns one window at a time. Requests run sequentially for that agent and concurrently across agents. A server supports up to 16 active agents and 64 queued requests per agent.
 
 | Tool | Purpose |
 | --- | --- |

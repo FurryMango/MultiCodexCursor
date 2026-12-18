@@ -1,6 +1,6 @@
-# MultiCodexCursor 1.3.0-dev
+# MultiCodexCursor 1.3.0
 
-**简体中文** · [English](README.en.md) · [下载 v1.0.0 一键部署包](https://github.com/FurryMango/MultiCodexCursor/releases/download/v1.0.0/MultiCodexCursor-1.0.0-Setup.zip)
+**简体中文** · [English](README.en.md) · [下载 v1.3.0 一键部署包](https://github.com/FurryMango/MultiCodexCursor/releases/download/v1.3.0/MultiCodexCursor-1.3.0-Setup.zip)
 
 Windows x64 的后台窗口操作服务，使用 C++17、Win32、GDI+ 和 MCP stdio。让 Codex 在指定窗口中点击、拖动、输入、读取控件并验证结果，同时尽量让你继续使用真实鼠标。不同代理可以并行操作不同窗口。
 
@@ -81,7 +81,7 @@ codex mcp get multi-codex-cursor --json
 - inspect_frame 使用 include_image=true 和 auto_delta=true 自动跟踪已返回的图像。按 origin 与 client_per_pixel 拼接，reset 时替换整图。不要同时传 since。每 30 次或变化范围覆盖至少 75% 时刷新。固定区域可加 backend=wgc、watch=true 在通道空闲时预处理。watch=false 停止预处理，解绑清除缓存。OCR 按遮罩后的区域像素、位置和语言复用最近 8 条结果。adaptive=true 用观测间隔估计稳定期，重要操作另加明确后置条件。
 - performance 记录每个通道的字节、采样、命中和时间。端到端耗时应在客户端另计。后台视觉处理仍有开销，静态场景优先用 wait_for。
 
-## 1.2.0-dev 后台输入兼容
+## 后台输入兼容
 
 在 bind 中设置 input_mode。解绑或重新绑定会清除该代理的临时状态。默认 background 保留原行为。首次使用先在无副作用的控件测试，观察 status.input，再用截图或控件信息核验。
 
@@ -94,9 +94,9 @@ codex mcp get multi-codex-cursor --json
 
 status.input 报告实际路径 last_method、目标线程 focus、active、caret 句柄、通知次数 pulses 以及前台告警 foreground_alert。0 表示未检测到绑定范围内的句柄。failure 仅给出最近失败类别。非默认模式操作后若目标进入前台，会暂停该代理，检查界面后由用户决定是否恢复。应用可能忽略通知或自行激活，无法保证绝对隔离。文件选择框等同进程所属弹窗也会触发前台保护。保护只能中止后续输入，不能阻止系统切换或撤销已投递的操作。不要重放不确定的操作。
 
-## 1.1.0-dev 本地视觉决策
+## 本地视觉决策
 
-开发版提供 29 个工具，页首 v1.0.0 下载链接仍指向旧版。用当前源码构建并在新会话确认工具列表含 `run_policy`。以下只读示例等待指定像素接近蓝色。先用 `inspect_frame` 标定目标客户区及 RGB，按次更换 request_id。
+v1.3.0 部署包提供 29 个工具。安装后在新会话中确认工具列表含 `run_policy`。以下只读示例等待指定像素接近蓝色。先用 `inspect_frame` 标定目标客户区及 RGB，按次更换 request_id。
 
 ```json
 {
@@ -112,9 +112,9 @@ status.input 报告实际路径 last_method、目标线程 focus、active、care
 - action 为 0 表示完成，1–16 指向 actions 中从 1 开始计数的 key、click 或 scroll，均需 x、y。可用 after 限制样本仅在已投递指定次数时有效。索引相同的连续匹配不会重发。initial 会在第一次识别前无条件尝试输入，只能在已核验起始状态时使用。max_actions 包含 initial，上限 64。只读时传 0 和空动作列表。只在已授权且可安全重复观察的界面上使用。
 - 初始轮询间隔 min_interval_ms 默认 12，静止时逐步增至 max_interval_ms 默认 160，样本变化后恢复。settle_ms 可跳过已知的动画开头，默认 0。调整的是采样频率，系统帧率由 WGC 决定。timeout_ms 默认 10000，上限 60000。暂停、用户介入、取消、弹窗、标题变化或超时中止。查看 posted、events、frames、backoffs、operation_may_be_partial 并重新观察。events.example 从 0 开始。禁止重放失败请求。
 
-## 1.0.0 后台执行和画面分析
+## 后台执行和画面分析
 
-1.0.0 共 28 个 MCP 工具。新增的三个工具都在本机运行，无需额外的模型或 API 密钥。每条代理通道仍然独占一个窗口，同一条通道按顺序执行不同请求。不同通道并行运行。服务最多保留 16 条活动通道，每条最多排队 64 个请求。
+以下三个工具都在本机运行，无需额外的模型或 API 密钥。每条代理通道仍然独占一个窗口，同一条通道按顺序执行不同请求。不同通道并行运行。服务最多保留 16 条活动通道，每条最多排队 64 个请求。
 
 | 工具 | 用途 |
 | --- | --- |
