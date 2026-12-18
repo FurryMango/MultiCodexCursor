@@ -42,7 +42,21 @@ if($matchesFound.Count -eq 1){
     $new=$old.Remove($hit.Index,$hit.Length).Insert($hit.Index,$block)
 }elseif($old.Contains('<!-- multi-codex-cursor:')){throw 'Check duplicate or incomplete markers in AGENTS file'}
 else{$new=if($old){$old+[Environment]::NewLine+[Environment]::NewLine+$block+[Environment]::NewLine}else{$block+[Environment]::NewLine}}
+$roles=@('mcc-astra.toml','mcc-terra.toml')
 $files=@('SKILL.md','agents\openai.yaml')
+foreach($nameOfRole in $roles){
+    $rel="agents\$nameOfRole"
+    $files+=$rel
+    $role=Join-Path $homeDir $rel
+    $roleSource=Join-Path $src $rel
+    if(!(Test-Path -LiteralPath $roleSource)){throw "Missing $rel"}
+    if((Test-Path -LiteralPath $role) -and [IO.File]::ReadAllText($role) -cne [IO.File]::ReadAllText($roleSource)){
+        if(!(Test-Path -LiteralPath "$dest\$rel") -or
+            [IO.File]::ReadAllText($role) -cne [IO.File]::ReadAllText("$dest\$rel")){
+            throw "Custom $nameOfRole already exists. Preserve it before installing."
+        }
+    }
+}
 if(!$CheckOnly){
     $backup=Join-Path $homeDir ("backups\$name\" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
     New-Item -ItemType Directory -Path $backup -Force | Out-Null
@@ -50,17 +64,28 @@ if(!$CheckOnly){
         if(Test-Path -LiteralPath $f){Copy-Item -LiteralPath $f -Destination $backup}
     }
     if(Test-Path -LiteralPath $dest){Copy-Item -LiteralPath $dest -Destination $backup -Recurse}
+    foreach($nameOfRole in $roles){
+        $role=Join-Path $homeDir "agents\$nameOfRole"
+        if(Test-Path -LiteralPath $role){Copy-Item -LiteralPath $role -Destination $backup}
+    }
     Write-Host "Backup $backup"
     & $cli mcp add $name -- $exe
     if($LASTEXITCODE -ne 0){throw 'MCP registration failed'}
     New-Item -ItemType Directory -Path "$dest\agents" -Force | Out-Null
     foreach($f in $files){Copy-Item -LiteralPath "$src\$f" -Destination "$dest\$f" -Force}
+    New-Item -ItemType Directory -Path "$homeDir\agents" -Force | Out-Null
+    foreach($nameOfRole in $roles){
+        Copy-Item -LiteralPath "$src\agents\$nameOfRole" -Destination "$homeDir\agents\$nameOfRole" -Force
+    }
     if($new -cne $old){[IO.File]::WriteAllText($agents,$new,$utf8)}
 }
 $config=(& $cli mcp get $name --json | Out-String) | ConvertFrom-Json
 if(!$config.enabled -or $config.transport.command -ne $exe){throw "MCP path mismatch. Expected $exe"}
 foreach($f in $files){
     if([IO.File]::ReadAllText("$src\$f") -cne [IO.File]::ReadAllText("$dest\$f")){throw "Skill mismatch $f"}
+}
+foreach($nameOfRole in $roles){
+    if([IO.File]::ReadAllText("$homeDir\agents\$nameOfRole") -cne [IO.File]::ReadAllText("$src\agents\$nameOfRole")){throw "Role mismatch $nameOfRole"}
 }
 $active=[IO.File]::ReadAllText($agents)
 if(!$active.Contains($block) -or [regex]::Matches($active,$pattern).Count -ne 1){throw 'Global instructions mismatch'}

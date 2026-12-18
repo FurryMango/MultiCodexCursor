@@ -7,6 +7,13 @@ description: Windows 桌面界面操作首选。用户要求控制应用、点�
 
 优先用后台窗口消息操作 Windows 应用。遵守用户指定的工具、已授权的操作范围和更高优先级的工具要求。专用 API 能直接完成的非界面任务可直接使用。
 
+## 1.3 快速操作
+
+- 获准委派时首选 mcc_astra（gpt-6.3-astra，low）。用户明确要求 Terra Low 子代理时，选 mcc_terra（gpt-6.1-terra，low）。支持时使用独立上下文，只传目标窗口、授权边界、唯一 agent_id、任务、完成条件。复用同一任务的代理，不跨任务泄漏上下文。不可用时说明限制。主代理统一协调，避免每步新建代理。
+- 先查 status。1.3 起把可预见的连续动作合成一次 execute_plan，提供唯一 request_id，a=[["k","left",100,100],["w",{"condition":"image_stable","adaptive":true}]]，response="minimal"。短指令与 steps 二选一。局部分支 ["if",条件,真分支数组,假分支数组]。需要逐步验证时用完整 steps 加 verify。失败检查 stopped_at 和 operation_may_be_partial，不重放。
+- get_ui_tree(compact=true) 返回 [ref,type,name,rect]。同一快照带 state_id 使用 ["ref",编号] 调用支持 Invoke 的控件。失效则重新观察。
+- inspect_frame(include_image=true,auto_delta=true) 按 origin 和 client_per_pixel 映射增量图，reset 时替换整图。持续任务可用 backend=wgc,watch=true 预热选定区域，结束时 watch=false 或解绑。performance 的字节和计时仅覆盖服务器。旧版不传新字段。
+
 ## 选择独立通道
 
 - 主代理使用 `main`。分配已获授权的子任务时，把目标、限制和唯一 `agent_id` 一起交给子代理，要求其优先使用本技能并自行验证、解绑。不要仅为使用本技能创建子代理。
