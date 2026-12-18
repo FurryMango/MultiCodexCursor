@@ -7,6 +7,8 @@ int bounded(const J& args,const char* field,int low,int high){
     check(n.is_number_integer() && n>=low && n<=high,"Integer out of range");
     return n.get<int>();
 }
+#include "windows.hpp"
+#include "focus.hpp"
 #include "pointer.hpp"
 J input(const string& name,const J& args){
     Timing timing{"dispatch"};
@@ -19,6 +21,8 @@ J input(const string& name,const J& args){
         check(ClientToScreen(target.h,&pt) && pt.x==sx && pt.y==sy &&
               inspect(h).pid==target.pid && GetAncestor(h,GA_ROOT)==target.h,"Window changed");
     };
+    guard();
+    focus::Pulse pulse(h,name=="type_text"||name=="key");
     guard();
     J result={{"control",uintptr_t(h)},{"posted",true}};
     if(name=="scroll"){
@@ -82,5 +86,6 @@ J input(const string& name,const J& args){
         check(name=="key","Unknown tool");
         chord(h,args.at("key").get<string>(),result);
     }
+    pulse.complete(result);
     return result;
 }

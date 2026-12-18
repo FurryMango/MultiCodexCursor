@@ -31,9 +31,10 @@ J toolsList(){
     add("windows","Visible top-level windows including minimized targets, process paths, DPI and client origin.");
     add("list_apps","Installed apps from shell:AppsFolder. Counts cover launches by this server only.",{{"query",s}});
     add("launch_app","Launch a listed app ID or absolute EXE. The app may activate itself.",{{"app",s}},{"app"},true);
-    add("bind","Bind hwnd/pid. Zero both to release. Optional task label, six digit RGB badge and tray icon.",
-        {{"hwnd",n},{"pid",n},{"color",s},{"task",s},{"tray",b},{"speed",speedSpec()}},{"hwnd","pid"});
-    add("status","Check binding, PID, cursor, pause and validity.");
+    add("bind","Bind hwnd/pid. Zero both to release. Default background. auto prefers UIA on element clicks. Explicit pseudo_focus sends temporary focus notifications. remember_mode caches an explicit preference for this executable/class in this server.",
+        {{"hwnd",n},{"pid",n},{"color",s},{"task",s},{"tray",b},{"speed",speedSpec()},
+        {"input_mode",choice({"background","auto","pseudo_focus","accessibility"})},{"remember_mode",b}},{"hwnd","pid"});
+    add("status","Check binding and input diagnostics including GUI focus HWNDs, effective route and foreground alert.");
     add("window_action","Background window management. Maximize fits work area. Close requires explicit confirmation.",
         {{"action",choice({"inspect","restore","minimize","maximize","move","resize","close"})},
          {"x",num},{"y",num},{"width",n},{"height",n},{"confirm",b}},{"action"},true);

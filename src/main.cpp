@@ -52,7 +52,7 @@ auto locate(int x,int y){
 #include <sstream>
 #include <deque>
 #include <condition_variable>
-constexpr char version[]="1.1.0-dev";
+constexpr char version[]="1.2.0-dev";
 wstring wide(const string& s){
     if(s.empty())return {};
     check(s.size()<=131072 && s.find('\0')==string::npos,"Invalid string");
@@ -206,7 +206,13 @@ J dispatch(const J& msg){
                 result={{"operation",move(result)},{"verification",move(verification)}};
             }
             text=result.dump();
-        }catch(const exception& e){error=true;text=e.what();}
+        }catch(const exception& e){error=true;text=e.what();
+            auto& info=focus::current();
+            info.diagnostic="Request failed; inspect before retry";
+            info.failure=info.diagnostic;
+            for(auto word:{"foreground","User input","conflict","intervened","paused","UIA","clipboard","changed","capture","focus","private","Password","message","cancelled","Duplicate"})
+                if(text.find(word)!=string::npos){info.failure=word;break;}
+        }
         return J{{"isError",error},{"content",J::array({J{{"type","text"},{"text",text}}})}};
     }
     throw runtime_error("Method not found");
@@ -246,6 +252,7 @@ struct Lane {
         HRESULT hr=RoInitialize(RO_INIT_MULTITHREADED);
         {
         Runtime rt;runtime=&rt;
+        focus::Config profile;focus::lane=&profile;
         Observation memory;
         observation=&memory;
         imageReport=&memory.image;
@@ -281,7 +288,7 @@ struct Lane {
         discard();
         rt.release();runtime=nullptr;
         session::stop();
-        observation=nullptr;
+        observation=nullptr;focus::lane=nullptr;
         }
         session::ctx=nullptr;
         if(SUCCEEDED(hr)) RoUninitialize();

@@ -171,6 +171,7 @@ J bindWindow(const J& a){
         w=inspect(h,true);
         check(w.pid==pid && GetAncestor(h,GA_ROOT)==h,"Invalid target");
     }
+    auto config=focus::configure(w,a);
     auto speed=session::speedOf(a.value("speed","smooth"));
     auto task=wide(a.value("task",""));
     check(task.size()<=28,"Task label too long");
@@ -178,7 +179,7 @@ J bindWindow(const J& a){
     check(color.size()==6 && color.find_first_not_of("0123456789abcdefABCDEF")==string::npos,"Invalid RGB color");
     runtime->release();
     session::stop();
-    target={};discard();
+    target={};focus::current()={};discard();
     if(!h && !pid){
         observation->clipboard.clear();
         return "unbound";
@@ -192,7 +193,8 @@ J bindWindow(const J& a){
     session::ctx->task=task;
     session::ctx->tray=a.value("tray",true);
     session::start(w);
-    target=w;
+    target=w;focus::current()=move(config);
+    if(a.value("remember_mode",false))focus::save();
     return "bound";
 }
 
@@ -214,13 +216,17 @@ J call(const string& name,const J& a){
     if(name=="list_agents")return agents();
     if(name=="bind")return bindWindow(a);
     if(name=="get_related_windows")return windows(true);
-    if(name=="status")return status();
+    if(name=="status"){auto r=status();r["input"]=focus::report();return r;}
     if(name=="pause"||name=="resume"){
         bool pause=name=="pause";
         if(a.value("all",false)){
             check(pause?SetEvent(session::emergency):ResetEvent(session::emergency),"Cannot change emergency state");
         }else{
             check(target.h,"Bind a window first");
+            if(!pause && session::ctx->foregroundAlert){
+                check(!session::foregroundTarget(GetForegroundWindow()),"Switch away before resuming");
+                session::ctx->foregroundAlert=false;
+            }
             session::ctx->manual=pause;
         }
         if(pause)session::releaseButton();
@@ -232,7 +238,7 @@ J call(const string& name,const J& a){
     bool read=name=="get_text" || (name=="pointer" && a.value("action",a.value("click",false)?"click":"preview")=="preview");
     reserveRequest(a,read,element);
     struct Invalidate {bool active;~Invalidate(){if(active)discard();}} invalidate{!read};
-    if(element)return elementAction(name,a);
+    if(element){if(!read)focus::uia();return elementAction(name,a);}
     if(name=="launch_app")return launchApp(a);
     if(name=="window_action")return windowAction(a);
     if(name=="pointer"){
@@ -241,6 +247,14 @@ J call(const string& name,const J& a){
         auto id=bounded(a,"element_id",0,int(observation->elements.flat.size())-1);
         auto node=observation->elements.flat.at(id);
         check(node["enabled"]==true && node["password"]==false,"Disabled or private element");
+        auto action=a.value("action",a.value("click",false)?"click":"preview");
+        if((focus::current().requested=="auto"||focus::current().route=="accessibility") &&
+           action=="click" && a.value("button","left")=="left" && a.value("click_count",1)==1 &&
+           pattern<IUIAutomationInvokePattern>(observation->elements.nodes[id].Get(),UIA_InvokePatternId)){
+            focus::uia();
+            J invoke=a;invoke["action"]="invoke";
+            return elementAction("invoke_element",invoke);
+        }
         auto r=node["rect"];
         J pos=a;
         pos["x"]=r[0].get<int>()+r[2].get<int>()/2;

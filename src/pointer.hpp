@@ -31,6 +31,9 @@ J pointer(const J& a){
         session::guard();
     };
     verify();
+    if(action=="down")check(focus::current().route!="pseudo_focus","Use atomic click or drag in pseudo_focus");
+    focus::Pulse pulse(h,false);
+    verify();
     if(press)session::point(x,y,true);
     lock_guard<mutex> lock(s.buttonLock);
     if(action=="move" || action=="hover"){
@@ -63,6 +66,7 @@ J pointer(const J& a){
             }
         }
     }
+    pulse.complete(result);
     result["posted"]=true;
     return result;
 }

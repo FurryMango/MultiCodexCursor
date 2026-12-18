@@ -158,6 +158,8 @@ struct Plan {
             int index=n.at("element_id");
             auto e=tree.nodes[index];
             check(!privateNode(e.Get()),"Private control");
+            if(action=="click" && s.value("button","left")=="left" &&
+               (focus::current().requested=="auto" || focus::current().route=="accessibility"))action="activate";
             if(action=="activate"){
                 // Choose before dispatch. A failed Invoke may already have acted.
                 action=pattern<IUIAutomationInvokePattern>(e.Get(),UIA_InvokePatternId)?"invoke_element":"click";
@@ -167,6 +169,7 @@ struct Plan {
                 s["action"]=s.value("pattern","invoke");
                 safe();
                 partial=true;
+                focus::uia();
                 return elementAction(action,s);
             }
             auto rect=n.at("rect");
