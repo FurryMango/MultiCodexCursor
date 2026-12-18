@@ -45,7 +45,7 @@ J toolsList(){
     add("screenshot","Capture client PNG. Default auto uses WGC then PrintWindow. Cloaked frames may be stale and append warning metadata. metadata adds origin/scale and state_id.",capture);
     for(auto key:{"include_ui_tree","include_screenshot","include_text","include_related"})capture[key]=b;
     add("get_window_state","Observe layout, focus, text, PNG and optional associated windows. Use returned state_id for actions.",capture);
-    add("get_ui_tree","UIA control tree with element_id and state_id. include_text provides document_text and document_id even when pixels freeze, if supported. Max 500 nodes.",{{"max_nodes",n},{"include_text",b}});
+    add("get_ui_tree","UIA control tree with element_id and state_id. include_text provides document_text and document_id even when pixels freeze, if supported. Max 500 nodes.",{{"max_nodes",n},{"include_text",b},{"compact",b}});
     add("find_element","Find UIA elements by name, automation ID, localized type or numeric control_type_id.",filter);
     J element={{"element_id",n},{"state_id",s}};
     J required={"element_id","state_id"};
@@ -94,16 +94,19 @@ J toolsList(){
     step["pattern"]=element["action"];
     step["steps"]=num;
     step["duration_ms"]=n;
+    step["ref"]=n;
     step["selector"]=objectSpec(filter);
     step["require"]=step["verify"]=step["condition"]=test;
     step["retries"]={{"type","integer"},{"minimum",0},{"maximum",3}};
     step["then"]=step["else"]={{"type","array"},{"items",{{"type","object"}}},{"maxItems",64},
         {"description","Same step objects, at most 3 nested ifs. Only conditions retry."}};
-    add("execute_plan","One bound window, 1-64 ordered steps, no focus or rebind. Use action=if/wait_for with nested condition object, require before input, verify after. activate prefers UIA by unique selector. Only final screenshot returns an image. Stop on error, never replay a partial plan.",
+    add("execute_plan","Use steps OR a: [[k,key,x,y],[c,x,y],[w,condition],[if,condition,thenRows,elseRows],[ref,id],[f]]. Quote opcodes. One bound window, 1-64 ordered steps, no focus or rebind. Use action=if/wait_for with nested condition object, require before input, verify after. activate prefers UIA by unique selector. Only final screenshot returns an image. Stop on error, never replay a partial plan.",
         {{"request_id",s},{"speed",speedSpec()},{"state_id",s},
          {"timeout_ms",{{"type","integer"},{"minimum",1},{"maximum",60000}}},
+         {"response",choice({"minimal","compact","debug"})},
+         {"a",{{"type","array"},{"items",{{"type","array"},{"items",J::object()}}},{"maxItems",64}}},
          {"steps",{{"type","array"},{"items",objectSpec(step,{"action"})},{"maxItems",64},{"minItems",1}}}},
-        {"steps","request_id"});
+        {"request_id"});
     add("pause","Pause this binding or all running servers in this desktop session.",{{"all",b}});
     add("resume","Resume this binding or clear the global pause. Independent user protection remains.",{{"all",b}});
     add("capture_audio","Only with explicit permission: record bound process tree playback for 100-10000 ms as WAV. Never microphone or whole desktop.",

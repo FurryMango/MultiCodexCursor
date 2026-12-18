@@ -1,4 +1,5 @@
 #pragma once
+#include "compact.hpp"
 // A plan is a bounded program on exactly one existing lease. No shell, focus,
 // arbitrary tool dispatch, recursive plans, bind, launch, clipboard or audio.
 namespace plans {
@@ -55,7 +56,7 @@ void conditionCheck(const J& a){
     if(c=="template_present")check(!a.value("template_id","").empty(),"Missing template_id");
     if(c=="title_contains" || c=="document_contains" || c=="text_contains" || c=="ocr_contains")check(!a.value("contains","").empty(),"Empty contains");
 }
-void validateList(const J& list,const J& stepSchema,int depth,int& count){
+void validateList(const J& list,const J& stepSchema,int depth,int& count,bool refs=false){
     check(list.is_array() && depth<=3,"Invalid plan or excessive nesting");
     for(auto& s:list){
         check(++count<=64,"At most 64 steps across all branches");
@@ -72,8 +73,8 @@ void validateList(const J& list,const J& stepSchema,int depth,int& count){
         if(s.contains("verify")){check(!read,"Only input steps can use verify");conditionCheck(s["verify"]);}
         if(s.contains("retries"))check(conditional || s.contains("require"),"Retries only apply to conditions");
         if(act=="if"){
-            validateList(s.at("then"),stepSchema,depth+1,count);
-            if(s.contains("else"))validateList(s["else"],stepSchema,depth+1,count);
+            validateList(s.at("then"),stepSchema,depth+1,count,refs);
+            if(s.contains("else"))validateList(s["else"],stepSchema,depth+1,count,refs);
         }else check(!s.contains("then") && !s.contains("else"),"Branches require if");
         if(act=="screenshot" || act=="inspect_frame"){
             if(s.contains("max_width"))bounded(s,"max_width",1,32768);
@@ -89,6 +90,13 @@ void validateList(const J& list,const J& stepSchema,int depth,int& count){
         if(act=="screenshot" || act=="inspect_frame"){
             region(s);
             if(act=="screenshot")check(depth==0 && &s==&list.back(),"Only a final screenshot is allowed");
+        }
+        if(s.contains("ref")){
+            check(refs && act=="activate" && !s.contains("selector") && !s.contains("x") && !s.contains("y"),"ref only supports activate");
+            int id=bounded(s,"ref",0,int(observation->elements.nodes.size())-1);
+            auto& node=observation->elements.flat.at(id);
+            check(node["enabled"]==true && node["password"]==false,"Disabled or private reference");
+            continue;
         }
         if(read)continue;
         bool selector=s.contains("selector");
@@ -130,6 +138,7 @@ struct Plan {
     int active=0;
     string expectedTitle;
     bool partial=false;
+    Elements refs;
     void safe(){
         session::guard();
         validate();
@@ -146,6 +155,17 @@ struct Plan {
     }
     J inputStep(J s,string action){
         safe();
+        if(s.contains("ref")){
+            // Keep the original COM identity for the entire batch. elementAction
+            // rechecks process, privacy, live properties and CompareElements.
+            observation->elements=refs;
+            s["element_id"]=s.at("ref");
+            s["action"]="invoke";
+            safe();
+            partial=true;
+            focus::uia();
+            return elementAction("invoke_element",s);
+        }
         if(s.contains("selector")){
             auto& filter=s.at("selector");
             discard();
@@ -255,7 +275,8 @@ J response(J metadata,J image,bool fail=false){
     if(!image.is_null())content.push_back(move(image));
     return {{"content",move(content)},{"isError",fail}};
 }
-J execute(const J& args,const J& schema){
+J execute(const J& raw,const J& schema){
+    auto args=compact::decode(raw);
     auto start=Clock::now();
     session::guard();validate();
     check(!session::ctx->dragging,"Finish current drag first");
@@ -263,11 +284,12 @@ J execute(const J& args,const J& schema){
     precheck(args,schema);
     check(!args.at("steps").empty() && !args.value("request_id","").empty(),"Provide steps and a unique request_id");
     int count=0;
-    validateList(args.at("steps"),schema.at("properties").at("steps").at("items"),0,count);
+    validateList(args.at("steps"),schema.at("properties").at("steps").at("items"),0,count,args.contains("state_id"));
     Scope scope(args.value("timeout_ms",30000));
     Plan plan;
     plan.expectedTitle=titleOf(target.h);
     reserveRequest(args);
+    if(args.contains("state_id"))plan.refs=observation->elements;
     ++runtime->plans;
     J summary;
     bool failed=false;
@@ -284,7 +306,7 @@ J execute(const J& args,const J& schema){
     }
     summary["ok"]=!failed;
     summary["agent_id"]=*currentId;
-    summary["steps"]=move(plan.log);
+    compact::summarize(summary,plan.log,args.value("response","debug"),failed);
     summary["elapsed_ms"]=elapsedMs(start);
     return response(move(summary),move(plan.image),failed);
 }

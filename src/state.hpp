@@ -78,6 +78,17 @@ J observeTree(const string& name,const J& a){
         for(int i=min<int>(start,matches.size());i<(int)matches.size() && int(page.size())<limit;++i)page.push_back(matches[i]);
         return J{{"matches",page},{"total",matches.size()},{"limited",observation->elements.limited},{"state_id",observation->snapshot}};
     }
+    if(a.value("compact",false)){
+        J rows=J::array();
+        for(auto& n:observation->elements.flat){
+            if(n["password"]==true || n["enabled"]!=true)continue;
+            rows.push_back(J::array({n["element_id"],n["type"],n["name"],n["rect"]}));
+        }
+        J data={{"state_id",observation->snapshot},{"limited",observation->elements.limited},
+                {"columns",{"ref","type","name","rect"}},{"rows",move(rows)}};
+        reportCloak(data,isCloaked(target.h));
+        return data;
+    }
     auto result=observation->elements.report();
     reportCloak(result,isCloaked(target.h));
     result["document_available"]=observation->elements.documentAvailable;
