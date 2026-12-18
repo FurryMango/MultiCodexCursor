@@ -1,4 +1,4 @@
-# MultiCodexCursor 1.2.0-dev
+# MultiCodexCursor 1.3.0-dev
 
 **简体中文** · [English](README.en.md) · [下载 v1.0.0 一键部署包](https://github.com/FurryMango/MultiCodexCursor/releases/download/v1.0.0/MultiCodexCursor-1.0.0-Setup.zip)
 
@@ -65,6 +65,21 @@ codex mcp get multi-codex-cursor --json
 | status / screenshot | `{"agent_id":"worker_a"}` |
 | pointer | `{"agent_id":"worker_a","x":100,"y":80,"click":false}` |
 | bind 解绑 | `{"agent_id":"worker_a","hwnd":0,"pid":0}` |
+
+## 1.3 高速操作
+
+安装时在 ~/.codex/agents 部署两个桌面代理。获准委派时优先用 mcc_astra（GPT-6.3 Astra Low），指定时可用 mcc_terra（GPT-6.1 Terra Low），每个窗口固定一个 agent_id，复用至任务结束。MCP 不改变主模型。已启动的进程和工具定义可能需要重启 Codex 才会刷新。
+
+对已绑定窗口调用 execute_plan。steps 和 a 二选一。短指令会先展开并校验整个计划，最多 64 步、3 层分支，保留原有暂停、取消、超时及去重保护。以下示例要求目标坐标在客户区内。
+
+```json
+{"agent_id":"game","request_id":"move-01","response":"minimal","a":[["k","left",250,300],["w",{"condition":"image_stable","adaptive":true}],["f"]]}
+```
+
+- c/d/r/m 接 x,y，分别为单击、双击、右击、移动。g 接 x,y,to_x,to_y。k/t/s 接单键、文字或滚动步数，再接 x,y。w 接条件对象，delay 接毫秒，if 接条件、真分支和假分支数组，f 仅可用于末尾截图。
+- get_ui_tree(compact=true) 返回可用控件行。传入同一 state_id，使用 ["ref",编号] 调用支持 Invoke 的控件。身份变化时中止。minimal 保留验证证据，compact 增加动作名，debug 返回完整日志。失败时检查 stopped_at 和 operation_may_be_partial，勿自动重放。
+- inspect_frame 使用 include_image=true 和 auto_delta=true 自动跟踪已返回的图像。按 origin 与 client_per_pixel 拼接，reset 时替换整图。不要同时传 since。每 30 次或变化范围覆盖至少 75% 时刷新。固定区域可加 backend=wgc、watch=true 在通道空闲时预处理。watch=false 停止预处理，解绑清除缓存。OCR 按遮罩后的区域像素、位置和语言复用最近 8 条结果。adaptive=true 用观测间隔估计稳定期，重要操作另加明确后置条件。
+- performance 记录每个通道的字节、采样、命中和时间。端到端耗时应在客户端另计。后台视觉处理仍有开销，静态场景优先用 wait_for。
 
 ## 1.2.0-dev 后台输入兼容
 

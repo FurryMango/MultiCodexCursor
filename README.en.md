@@ -1,4 +1,4 @@
-# MultiCodexCursor 1.2.0-dev
+# MultiCodexCursor 1.3.0-dev
 
 [简体中文](README.md) · **English** · [Download the v1.0.0 setup ZIP](https://github.com/FurryMango/MultiCodexCursor/releases/download/v1.0.0/MultiCodexCursor-1.0.0-Setup.zip)
 
@@ -65,6 +65,21 @@ Only one agent may bind a given top-level window. Rebinding releases the previou
 | status / screenshot | `{"agent_id":"worker_a"}` |
 | pointer | `{"agent_id":"worker_a","x":100,"y":80,"click":false}` |
 | bind to release | `{"agent_id":"worker_a","hwnd":0,"pid":0}` |
+
+## Fast controls in 1.3
+
+Installation adds two roles in ~/.codex/agents. For authorized delegation prefer mcc_astra (GPT-6.3 Astra Low). Select mcc_terra (GPT-6.1 Terra Low) on explicit request. Reuse its agent_id until completion. MCP leaves the parent model unchanged. Restart Codex to refresh existing processes and tool definitions.
+
+Call execute_plan on an existing binding. Choose steps or a. Both forms use full preflight, the same 64-step and three-level limits, intervention guards, cancellation, deadlines and request deduplication. Coordinates must be inside the client area.
+
+```json
+{"agent_id":"game","request_id":"move-01","response":"minimal","a":[["k","left",250,300],["w",{"condition":"image_stable","adaptive":true}],["f"]]}
+```
+
+- c/d/r/m take x,y for click, double click, right click or move. g takes x,y,to_x,to_y. k/t/s take a single key, text or scroll count followed by x,y. w takes a condition, delay takes milliseconds, if takes a condition and two branch arrays, and f is a final screenshot.
+- get_ui_tree(compact=true) returns enabled control rows. Pass the same state_id with ["ref",id] for Invoke-capable elements. Identity changes abort execution. minimal retains evidence, compact adds actions, debug returns full logs. Inspect stopped_at and operation_may_be_partial on errors. Never replay blindly.
+- inspect_frame with include_image=true and auto_delta=true tracks delivered images. Apply origin and client_per_pixel, replacing the image on reset. Omit since. Refresh occurs every 30 observations or at 75% bounding area. Use backend=wgc and watch=true to prepare a fixed region on idle lane ticks. watch=false stops preparation and unbinding clears caches. OCR retains up to eight results keyed by masked pixels, geometry and language. adaptive=true estimates stability from observed intervals. Verify important outcomes explicitly.
+- performance reports per-lane traffic, samples, hits and timing. Measure end-to-end latency on the client. Idle perception adds load. Prefer wait_for for static tasks.
 
 ## Background input compatibility in 1.2.0-dev
 
