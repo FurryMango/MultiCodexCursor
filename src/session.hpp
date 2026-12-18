@@ -46,6 +46,8 @@ Speed speedOf(const string& name){
 struct State {
     shared_ptr<Signals> signals=make_shared<Signals>();
     Speed speed=Speed::smooth;
+    atomic<bool> monitorReady{false};
+    atomic<bool> watchForeground{false},foregroundAlert{false};
     atomic<uint64_t> userEpoch{0};
     atomic<bool> shutdown{false},cancel{false};
     bool inPlan=false;  // lane thread only
@@ -99,6 +101,22 @@ bool route(HWND h){
 bool same(HWND h){
     return h && GetAncestor(h,GA_ROOT)==ctx->watched.h;
 }
+// Owned native dialogs are part of the binding for takeover detection.
+// A sibling top-level window of the same process remains independent.
+bool foregroundTarget(HWND h){
+    for(unsigned depth=0;h && depth<32;depth++){
+        if(same(h))return true;
+        h=GetWindow(h,GW_OWNER);
+    }
+    return false;
+}
+void onForeground(HWND win){
+    if(ctx->watchForeground && foregroundTarget(win)){
+        ctx->foregroundAlert=true;
+        ctx->pause();
+        ctx->touch();
+    }
+}
 HWND mouseRecipient(){
     GUITHREADINFO info{sizeof(info)};
     if(GetGUIThreadInfo(0,&info) && info.hwndCapture) return info.hwndCapture;
@@ -129,6 +147,10 @@ void checkRun(){
 }
 void guard(){
     checkRun();
+    if(ctx->watchForeground && (ctx->foregroundAlert || foregroundTarget(GetForegroundWindow()))){
+        ctx->foregroundAlert=true;
+        ctx->pause();
+    }
     check(ctx->frame.load()!=nullptr,"Binding indicator closed; rebind window");
     check(!paused(),"User input in bound window; retry after idle");
 }
@@ -440,6 +462,11 @@ void run(std::promise<bool> ready){
     if(ok && ctx->tray)Shell_NotifyIconW(NIM_ADD,&icon);
     auto events=ok?SetWinEventHook(EVENT_OBJECT_CREATE,EVENT_OBJECT_VALUECHANGE,nullptr,onChange,
         ctx->watched.pid,0,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS):nullptr;
+    auto foreground=ok?SetWinEventHook(EVENT_SYSTEM_FOREGROUND,EVENT_SYSTEM_FOREGROUND,nullptr,
+        [](HWINEVENTHOOK,DWORD,HWND win,LONG,LONG,DWORD,DWORD){
+            onForeground(win);
+        },ctx->watched.pid,0,WINEVENT_OUTOFCONTEXT):nullptr;
+    ctx->monitorReady=foreground!=nullptr;
     ready.set_value(ok);
     if(ok){
         MSG msg{};
@@ -452,6 +479,7 @@ void run(std::promise<bool> ready){
         lock_guard<mutex> lock(inputLock);
         if(listeners.erase(ctx)) route(listeners.empty()?nullptr:(*listeners.begin())->frame.load());
     }
+    if(foreground)UnhookWinEvent(foreground);
     if(events)UnhookWinEvent(events);
     ctx->interrupt();
     if(ctx->tray)Shell_NotifyIconW(NIM_DELETE,&icon);
@@ -472,6 +500,7 @@ void stop(){
         ctx->worker.join();
     }
     if(ctx->lease){CloseHandle(ctx->lease);ctx->lease=nullptr;}
+    ctx->monitorReady=false;ctx->watchForeground=false;ctx->foregroundAlert=false;
     ctx->watched={};
     ctx->manual=false;
     ctx->coords=0;

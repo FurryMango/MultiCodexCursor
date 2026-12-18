@@ -21,6 +21,8 @@ UINT sample(HRAWINPUT,UINT code,void* data,UINT*,UINT){
     memcpy(data,&eventData,n);
     return n;
 }
+HWND dialog=(HWND)103;
+#define GetWindow(win,cmd) ((win)==dialog ? bound : nullptr)
 #define GetForegroundWindow() front
 #define GetGUIThreadInfo(thread,p) (((p)->hwndCapture=captured),TRUE)
 #define GetCursorPos(p) TRUE
@@ -55,5 +57,12 @@ int main(){
     session::ctx->last=0;
     eventData.data.mouse.usButtonFlags=0;
     session::observe(nullptr);assert(!session::paused());
+    session::onForeground(bound);
+    assert(!session::paused());
+    session::ctx->watchForeground=true;
+    session::onForeground(other);
+    assert(!session::paused());
+    session::onForeground(dialog);
+    assert(session::paused() && session::ctx->foregroundAlert);
     puts("PASS target, child, other, capture, ESC, modifiers, wheel, hover, cooldown");
 }
