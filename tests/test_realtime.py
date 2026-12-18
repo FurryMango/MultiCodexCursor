@@ -70,6 +70,19 @@ async def test():
                 await send("bind", agent, hwnd=win, pid=os.getpid(), tray=False, speed="fast")
                 assert (await send("status", agent))["speed"] == "fast"
             region = dict(x=20, y=120, width=225, height=36)
+            auto = dict(backend="wgc", region=region, auto_delta=True, include_image=True)
+            first = await send("inspect_frame", watch=True, **auto)
+            assert first["reset"] and first["origin"] == [20, 120]
+            await asyncio.sleep(.2)
+            identical = await send("inspect_frame", **auto)
+            assert identical["changed_tiles"] == 0
+            stats = await send("performance")
+            assert stats["watching"] and stats["idle_samples"] and stats["prepared_hits"], stats
+            assert stats["reply_bytes"] and stats["request_bytes"]
+            assert not (await send("performance", "two"))["watching"]
+            await send("inspect_frame", watch=False, **auto)
+            assert not (await send("performance"))["watching"]
+            await send("inspect_frame", fail=True, since="bad", **auto)
             frame = await send("inspect_frame", backend="wgc", region=region, save_template=True)
             assert frame["redacted"] and frame["session"] == 1, frame
             same = await send("inspect_frame", backend="wgc", region=region, since=frame["frame_id"], include_image=True)
@@ -80,6 +93,8 @@ async def test():
             if os.getenv("MCC_TEST_OCR") == "1":
                 captured = await send("inspect_frame", language="en-US", region=region, ocr=True)
                 assert "2048" in captured["ocr"]["text"], captured
+                again = await send("inspect_frame", language="en-US", region=region, ocr=True)
+                assert again["ocr"] == captured["ocr"] and (await send("performance"))["ocr_hits"]
                 print("OCR:", captured["ocr"])
                 assert (await send("wait_for", condition="ocr_contains", contains="2048", language="en-US", region=region))["matched"]
             # Full-window template search replaced the regional baseline.
@@ -111,6 +126,28 @@ async def test():
             setter = dict(action="set_value", selector=dict(automation_id="887"), value="done")
             # Password fields are always anonymous. Use a distinct automation ID.
             u.SetWindowLongW(edit, -12, 887)
+            async def short(key, rows, **kw):
+                return await send("execute_plan", request_id=key, a=rows, response="minimal", **kw)
+
+            await short("invalid-short", [["c",375,210],["k","left"]], fail=True)
+            await short("both", [["c",375,210]], steps=[click], fail=True)
+            await short("ref-no-state", [["ref",0]], fail=True)
+            await short("bad-nested", [["if",condition,[],[["unknown"]]]], fail=True)
+            result = await short("short", [["if",condition,[["delay",1]],[]]])
+            assert result["ok"] and result["n"]==2 and result["steps"][0]["condition"]["matched"]
+            await short("short", [["delay",1]], fail=True)
+            timed = await short("failed-short", [["w",dict(condition="element_exists",name="absent",timeout_ms=30)]], fail=True)
+            assert timed["stopped_at"]==1 and not timed["operation_may_be_partial"]
+            stable = await send("wait_for",condition="image_stable",adaptive=True,region=region)
+            assert stable["matched"] and 80<=stable["stable_ms"]<=400
+            btn = u.CreateWindowExW(0,"BUTTON","Execute",0x50000000,310,125,100,36,h,None,None,None)
+            assert btn
+            tree = await send("get_ui_tree",compact=True)
+            ref = next(row[0] for row in tree["rows"] if row[2]=="Execute")
+            assert all(row[2]!="private" for row in tree["rows"])
+            assert (await short("invoke-ref", [["ref",ref]], state_id=tree["state_id"]))["ok"]
+            await short("expired", [["ref",ref]], state_id=tree["state_id"], fail=True)
+            u.DestroyWindow(btn)
             result = await plan("branch", dict(action="if", condition=condition, then=[setter],
                                 **{"else": [dict(action="stop")]}), click, dict(action="screenshot", region=region))
             assert result["ok"] and field()=="done", (result,field())
