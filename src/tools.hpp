@@ -16,6 +16,7 @@ J toolsList(){
     for(auto key:{"timeout_ms","interval_ms","stable_ms","pid","min_changes","tolerance"})wait[key]=n;
     for(auto key:{"title","baseline","template_id","language"})wait[key]=s;
     wait["backend"]=choice({"auto","wgc","print"});
+    wait["adaptive"]=b;
     wait["region"]=region;
     J test=objectSpec(wait,{"condition"});
     J tools=J::array();
@@ -76,14 +77,14 @@ J toolsList(){
     add("type_text","Post Unicode characters without focusing or clearing a control.",xy,{"x","y","text"},true);
     add("wait_for","Event-driven wait with polling fallback. For UIA Documents use document_contains with contains or document_changed with optional document_id as baseline. Visual baselines come from inspect_frame.frame_id. motion counts visual changes. animation_finished requires motion then stability.",wait,{"condition"});
     J point=objectSpec({{"x",n},{"y",n}},{"x","y"});
-    J vision={{"region",region},{"backend",wait["backend"]},{"max_width",n},{"since",s},{"include_image",b},
+    J vision={{"region",region},{"backend",wait["backend"]},{"max_width",n},{"since",s},{"include_image",b},{"auto_delta",b},{"watch",b},
         {"save_template",b},{"template_id",s},{"tolerance",n},{"ocr",b},{"language",s},
         {"points",{{"type","array"},{"items",point},{"maxItems",256}}}};
-    add("inspect_frame","Masked local frame analysis. since=last frame_id returns changed tile bounds and optional PNG delta. Sample RGB points in client pixels. Save a <=512px template or match its ID. OCR uses installed language packs.",vision);
+    add("inspect_frame","Masked local frame analysis. auto_delta with include_image tracks delivered frames. watch starts/stops adaptive idle WGC processing for this region. since=last frame_id returns changed tile bounds and optional PNG delta. Sample RGB points in client pixels. Save a <=512px template or match its ID. OCR uses installed language packs.",vision);
     add("run_policy","Bound WGC loop. Flat RGB prototypes in points order. action 0 stops, 1..N indexes actions. Optional after limits an example to that posted action count. initial is unconditional. settle_ms skips a known animation lead-in after each input. Use max_actions=0 and empty actions to observe only. Unknown or unchanged samples wait. Never replay on error.",
         policy::schema(point,region),{"request_id","region","points","examples","actions","max_actions"});
-    add("performance","Numeric lane timings, queue and frame counters. No model or network timings.");
-    vision.erase("include_image");
+    add("performance","Lane timings, request/reply bytes, queue, idle perception and frame counters. No model or network timings.");
+    vision.erase("include_image");vision.erase("auto_delta");vision.erase("watch");
     auto step=vision;
     for(auto key:{"x","y","to_x","to_y"})step[key]=n;
     for(auto key:{"key","text","value","contains"})step[key]=s;

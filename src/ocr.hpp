@@ -136,7 +136,7 @@ J run(const Patch& p,string language){
     return {{"text",text},{"lines",items},{"limited",count>512}};
 }
 
-J recognize(const Patch& p,const string& language){
+J recognizeRaw(const Patch& p,const string& language){
     // The Windows recognizer can miss tightly cropped lines. Enlarge small
     // crops and add a neutral margin, mapping boxes back to client pixels.
     if(p.w>1500 || p.h>1000)return run(p,language);

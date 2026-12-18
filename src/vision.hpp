@@ -21,6 +21,26 @@ Digest fingerprint(const Patch& p){
     d.id=to_string(total);
     return d;
 }
+}
+// Regional cache keyed by masked pixels, geometry and language. No cross-lane reuse.
+namespace ocr {
+J recognize(const Patch& p,const string& language){
+    auto key=vision::fingerprint(p).id+":"+language;
+    auto& cache=runtime->recognized;
+    for(auto& [id,result]:cache)if(id==key){
+        ++runtime->ocrHits;
+        return result;
+    }
+    Timing timer{"ocr"};
+    auto result=recognizeRaw(p,language);
+    if(result.dump().size()<=262144){
+        cache.emplace_front(move(key),result);
+        if(cache.size()>8)cache.pop_back();
+    }
+    return result;
+}
+}
+namespace vision {
 struct Diff {
     int left=0,top=0,w=0,h=0,count=0;
     bool reset=false;
@@ -80,11 +100,56 @@ Patch observe(const J& args,J& meta){
     session::guard();
     return p;
 }
+// Idle time on each dedicated lane is used for perception. A queued
+// command preempts the next tick. Never issue input or advance client baselines.
+void prepare(){
+    auto& r=*runtime;
+    try{
+        if(isCloaked(target.h)){r.interval=500;return;}
+        J meta=J::object();
+        auto p=observe(r.watch,meta);
+        auto now=fingerprint(p);
+        ++r.samples;
+        if(now.id!=r.prepared.id){
+            ++r.changes;
+            auto gap=elapsedMs(r.updated);
+            if(!r.prepared.id.empty() && gap<500)r.cadence=.75*r.cadence+.25*gap;
+            r.updated=Clock::now();
+            r.preparedPixels={};
+            r.prepared=move(now);
+            r.interval=32;
+            if(r.watch.value("ocr",false))ocr::recognize(p,r.watch.value("language",""));
+            // Bound additional retained memory to 8 MiB per lane.
+            if(p.pixels.size()<=2097152)r.preparedPixels=move(p);
+            else r.preparedPixels={};
+        }else r.interval=clamp(int(elapsedMs(r.updated)/4),40,750);
+    }catch(const exception&){++r.watchErrors;r.interval=750;}
+}
 J inspectFrame(const J& args,J* image=nullptr){
     J info=J::object();
     auto p=observe(args,info);
-    auto digest=fingerprint(p);
-    auto delta=changed(runtime->last,digest,args.value("since",""));
+    auto& r=*runtime;
+    auto& old=r.preparedPixels;
+    bool reuse=r.watching() && p.x==old.x && p.y==old.y && p.w==old.w && p.h==old.h && p.pixels==old.pixels;
+    if(reuse)++r.preparedHits;
+    auto digest=reuse?r.prepared:fingerprint(p);
+    const bool automatic=args.value("auto_delta",false);
+    check(!automatic || (image && args.value("include_image",false) && !args.contains("since")),"auto_delta needs include_image without since");
+    auto delta=automatic?changed(r.delivered,digest,r.delivered.id):changed(r.last,digest,args.value("since",""));
+    if(automatic && (++r.updates>=30 || 4LL*delta.w*delta.h>=3LL*p.w*p.h)){
+        delta=changed({},digest,"");
+        r.updates=0;
+    }
+    if(args.contains("watch")){
+        check(image,"watch only available outside plans");
+        r.watch=nullptr;r.prepared={};r.preparedPixels={};
+        if(args.at("watch").get<bool>()){
+            check(info.value("backend","")=="wgc" && !info.value("cloaked",false),"watch requires visible WGC");
+            r.watch=J{{"backend","wgc"},{"region",{{"x",p.x},{"y",p.y},{"width",p.w},{"height",p.h}}},
+                      {"language",args.value("language","")},{"ocr",args.value("ocr",false)}};
+            r.interval=32;r.updated=Clock::now();
+        }
+    }
     info["frame_id"]=digest.id;
     info["region"]={p.x,p.y,p.w,p.h};
     info["reset"]=delta.reset;
@@ -114,6 +179,7 @@ J inspectFrame(const J& args,J* image=nullptr){
         if(runtime->templates.size()>4)runtime->templates.pop_front();
         info["template_id"]=id;
     }
+    if(automatic)r.delivered=digest;
     runtime->last=move(digest);
     return info;
 }

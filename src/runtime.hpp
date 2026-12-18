@@ -25,19 +25,33 @@ struct Runtime {
     ComPtr<IUIAutomation> maskApi;
     ComPtr<IUIAutomationCondition> password;
     ComPtr<IUIAutomationCacheRequest> maskCache;
-    Digest last;
+    Digest last,delivered,prepared;
+    J watch;
+    Patch preparedPixels;
+    uint64_t preparedHits=0;
+    int interval=100,updates=0;
+    uint64_t samples=0,changes=0,watchErrors=0,ocrHits=0,received=0,sent=0;
+    double cadence=40;
+    deque<pair<string,J>> recognized;
+    Clock::time_point updated{};
+    bool watching()const{return watch.is_object();}
     deque<pair<string,Patch>> templates;
     map<string,Samples> times;
     uint64_t cacheHits=0,frames=0,plans=0,aborted=0;
     size_t queued=0;
     void release(){
         video.stream.reset();last={};templates.clear();
+        watch=nullptr;preparedPixels={};prepared={};delivered={};recognized.clear();
+        interval=100;updates=0;cadence=40;updated={};
     }
     J report(){
         J stages=J::object();
         for(auto& [name,s]:times)stages[name]=s.report();
         return {{"agent_id",*currentId},{"timings",stages},{"wgc_starts",video.starts},
             {"stream_open",bool(video.stream)},{"frames_read",frames},{"cache_hits",cacheHits},
+            {"request_bytes",received},{"reply_bytes",sent},{"ocr_hits",ocrHits},
+            {"watching",watching()},{"idle_samples",samples},{"idle_changes",changes},{"idle_errors",watchErrors},
+            {"interval_ms",interval},{"cadence_ms",cadence},{"prepared_id",prepared.id},{"prepared_hits",preparedHits},
             {"plans",plans},{"aborted",aborted},{"queued_at_submit",queued}};
     }
 };

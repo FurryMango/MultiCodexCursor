@@ -54,6 +54,8 @@ J waitFor(const J& a){
     int timeout=clamp(a.value("timeout_ms",5000),1,60000);
     int fallback=clamp(a.value("interval_ms",visual?50:150),10,2000);
     int stableMs=clamp(a.value("stable_ms",visual?250:500),20,60000);
+    bool adaptive=a.value("adaptive",false) && visual && stable && !a.contains("stable_ms");
+    if(adaptive)stableMs=clamp(int(2.5*runtime->cadence),80,400);
     int changes=0,wakes=0;
     int need=clamp(a.value("min_changes",2),1,100);
     double lastChange=0;
@@ -117,7 +119,14 @@ J waitFor(const J& a){
             if(!attempt)base=a.value("baseline",stamp);
             if(stable || c=="motion"){
                 if(!attempt || last!=stamp){
-                    if(attempt)++changes;
+                    if(attempt){
+                        ++changes;
+                        double gap=elapsedMs(start)-lastChange;
+                        if(adaptive && gap<500){
+                            runtime->cadence=.75*runtime->cadence+.25*gap;
+                            stableMs=clamp(int(2.5*runtime->cadence),80,400);
+                        }
+                    }
                     lastChange=elapsedMs(start);
                     last=stamp;
                 }
@@ -132,6 +141,7 @@ J waitFor(const J& a){
         if(ok || elapsed>=timeout){
             J r={{"matched",ok},{"timed_out",!ok},{"elapsed_ms",elapsed},{"checks",attempt+1},
                  {"event_wakes",wakes},{"changes",changes},{"uia_subscribed",events.structure||events.properties}};
+            if(stable)r["stable_ms"]=stableMs;
             if(document)r["document_id"]=stamp;
             if(visual && !stamp.empty())r["frame_id"]=stamp;
             return r;

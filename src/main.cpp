@@ -220,6 +220,7 @@ J dispatch(const J& msg){
 mutex outputLock;
 void sendReply(const J& j){
     auto line=j.dump(-1,' ',false,J::error_handler_t::replace);
+    if(runtime)runtime->sent+=line.size()+1;
     lock_guard<mutex> lock(outputLock);
     cout<<line<<endl;
 }
@@ -235,7 +236,7 @@ struct Lane {
     struct Job {
         J request;
         Clock::time_point enqueued;
-        size_t ahead;
+        size_t ahead,bytes;
         uint64_t epoch;
         bool cancelled=false;
     };
@@ -259,10 +260,14 @@ struct Lane {
         unique_lock<mutex> lock(m);
         for(;;){
             auto ready=[&]{return closing || !pending.empty();};
-            while(rt.video.stream && !cv.wait_for(lock,chrono::milliseconds(250),ready)){
+            while((rt.video.stream || rt.watching()) && !cv.wait_for(lock,chrono::milliseconds(rt.watching()?rt.interval:250),ready)){
                 lock.unlock();
                 if(!binding.frame || session::paused() || !identity(target) || IsIconic(target.h) ||
-                   !IsWindowVisible(target.h))rt.video.stream.reset();
+                   !IsWindowVisible(target.h)){
+                    rt.video.stream.reset();
+                    rt.interval=500;
+                }else if(rt.watching())vision::prepare();
+
                 lock.lock();
             }
             cv.wait(lock,ready);
@@ -272,6 +277,7 @@ struct Lane {
             runningId=msg.at("id");busy=true;
             binding.cancel=job.cancelled;
             lock.unlock();
+            rt.received+=job.bytes;
             rt.queued=job.ahead;
             rt.times["queue"].add(elapsedMs(job.enqueued));
             auto name=msg.at("params").at("name");
@@ -294,10 +300,10 @@ struct Lane {
         if(SUCCEEDED(hr)) RoUninitialize();
     }){}
     bool idle(){lock_guard<mutex> lock(m);return !busy && !bound && pending.empty();}
-    void submit(const J& msg){
+    void submit(const J& msg,size_t bytes){
         lock_guard<mutex> lock(m);
         check(pending.size()<64,"Agent queue full");
-        pending.push_back({msg,Clock::now(),pending.size()+size_t(busy),binding.userEpoch.load()});cv.notify_one();
+        pending.push_back({msg,Clock::now(),pending.size()+size_t(busy),bytes,binding.userEpoch.load()});cv.notify_one();
     }
     void cancel(const J& requestId){
         lock_guard<mutex> lock(m);
@@ -365,7 +371,7 @@ int main(){
                     for(auto s:session::listeners)if(s->id==id)s->pause();
                 }
             }
-            lanes.at(id)->submit(msg);
+            lanes.at(id)->submit(msg,line.size()+1);
         }catch(const exception& e){
             sendReply({{"jsonrpc","2.0"},{"id",msg.is_object()?msg.value("id",J(nullptr)):J(nullptr)},
                       {"error",{{"code",-32602},{"message",e.what()}}}});
