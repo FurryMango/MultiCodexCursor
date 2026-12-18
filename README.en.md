@@ -1,4 +1,4 @@
-# MultiCodexCursor 1.1.0-dev
+# MultiCodexCursor 1.2.0-dev
 
 [简体中文](README.md) · **English** · [Download the v1.0.0 setup ZIP](https://github.com/FurryMango/MultiCodexCursor/releases/download/v1.0.0/MultiCodexCursor-1.0.0-Setup.zip)
 
@@ -65,6 +65,12 @@ Only one agent may bind a given top-level window. Rebinding releases the previou
 | status / screenshot | `{"agent_id":"worker_a"}` |
 | pointer | `{"agent_id":"worker_a","x":100,"y":80,"click":false}` |
 | bind to release | `{"agent_id":"worker_a","hwnd":0,"pid":0}` |
+
+## Background input compatibility in 1.2.0-dev
+
+Set input_mode on bind. The default background retains window messages. accessibility requires UIA for input. A single left click with element_id and state_id or a plan click with a selector prefers Invoke in auto and accessibility. Auto uses background for other input unless an explicit mode was stored with remember_mode=true for the executable path and window class. Store background to revert. Up to 64 preferences live in server memory.
+
+pseudo_focus posts WM_SETFOCUS to a control and attempts a matching WM_KILLFOCUS unless real focus intervenes. Concurrent pulses for one process are rejected. QQ, WeChat, Chrome, Edge and Chrome_WidgetWin hosts use notifications for keyboard and text only. Use atomic clicks or drag. No input queue attachment or global mouse injection. Applications may ignore notifications or activate themselves. Non-default routes monitor target foreground changes and pause on takeover. Same-process owned file dialogs also trigger the monitor. It stops subsequent input and cannot undo an activation. Inspect status.input for the profile, effective method, scoped GUI handles, pulses, failure and foreground_alert. Test a harmless control and verify the result. Do not replay uncertain actions.
 
 ## Local visual decisions in 1.1.0-dev
 
@@ -163,6 +169,12 @@ The original ten tool names remain available. Use `tools/list` for schemas and p
 **Validation.** Use the most recent state_id to check the layout. Element IDs expire with that observation. An optional request_id rejects duplicate mutations within the last 128 keys in the live agent lane. Add `"verify":{"condition":"element_exists","name":"Done"}` and check verification.matched. Inspect the UI after ambiguous outcomes. Canvas-only changes may escape layout checks.
 
 **Capture.** Choose auto, wgc or print as backend. Auto tries Windows Graphics Capture and falls back to PrintWindow on failure or a uniform image. Set region using x, y, width and height, and use max_width for proportional scaling. With metadata=true convert image coordinates to input pixels by multiplying by client_per_pixel and adding origin. Default masking covers password fields identified by UIA. Screenshots may still contain sensitive information.
+
+**Virtual desktops.** When DWM cloaks a window, `status`, `get_ui_tree` and capture metadata report `cloaked=true` and `frame_may_be_stale=true`. Plain screenshots keep the PNG first and append a warning. Pixel waits refuse to verify cloaked frames and `run_policy` blocks actions while cloaked. Visible windows can also stall.
+
+Read `get_ui_tree(include_text=true)`. When `document_available=true`, pass `document_id` as the `baseline` for `wait_for` with `document_changed`, or search for `contains` with `document_contains`. Both conditions also support `verify`. Read `document_text` again to confirm the latest sender, message and draft. Old messages can match too. This checks the first readable non-password UIA Document up to 32768 UTF-16 code units. Providers can pause or omit content. Stop input on ambiguous results. No desktop switch or activation is needed.
+
+If the UIA document also appears frozen and scrolling is appropriate, call `invoke_element` on the Document using the latest `state_id`. Set `action=scroll_text_into_view` and pass `contains` for the last case-sensitive match, or use `action=scroll_document_end` for the final character, which might be in a sidebar. Both request scrolling without invoking a button or moving the caret. Read the tree again. Accepted scroll requests do not establish freshness.
 
 **Background input.** Bind accepts task, six-digit RGB color and tray. Pointer actions include preview, move, hover, click, double_click, down and up with left, right or middle buttons and click_count 1–5. An idle down automatically releases after five seconds. Drag accepts a path of waypoints and scroll supports axis=horizontal. Keys include letters, digits, F1–F12 and named keys. Native Edit controls support Ctrl+A/Z/C/X/V with an agent-private buffer. Other chords require a matching enabled native menu accelerator. Unsupported chords fail without global input injection. Target applications can still take focus or ignore input.
 

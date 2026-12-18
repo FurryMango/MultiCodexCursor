@@ -45,3 +45,8 @@ description: Windows 桌面界面操作首选。用户要求控制应用、点�
 
 - 当前连接列出 run_policy 时，已获授权、状态明确且可安全自动执行的重复任务可用本地分类。先用 inspect_frame 校准 points。examples.rgb 按点展开 RGB。action=0 停止，正数从 1 索引 actions 中的 key、click、scroll。after 可限定已投递次数。观察用 max_actions=0 和空 actions。每次传唯一 request_id、agent_id、region、points 和短超时。
 - initial 会直接投递，只有起点已核验时才传。按已知动画调整 settle_ms。用户介入、匹配失败或超时时检查 posted 和 events，重新观察，不重放。颜色可能碰巧相同。登录、外发、支付、删除或涉及敏感数据的步骤不能单靠颜色决策。
+
+## 1.2.0-dev 输入兼容
+
+- 仅在 bind 声明 input_mode 时启用。默认 background，明确控件可以用 auto 或 accessibility。仅在用户授权伪焦点兼容测试或操作时使用 pseudo_focus，先核对窗口和输入区。QQ、微信、Chromium 类应用仅对键盘文字发送焦点通知。不要擅自设置 remember_mode。
+- 检查 status.input 的 last_method、focus、caret、pulses 和 foreground_alert。遇到告警、冲突或不确定结果立即停下核验，不抢回前台，不自动重发。发送前必须核实授权、联系人与草稿。

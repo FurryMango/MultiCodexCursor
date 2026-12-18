@@ -1,4 +1,4 @@
-# MultiCodexCursor 1.1.0-dev
+# MultiCodexCursor 1.2.0-dev
 
 **简体中文** · [English](README.en.md) · [下载 v1.0.0 一键部署包](https://github.com/FurryMango/MultiCodexCursor/releases/download/v1.0.0/MultiCodexCursor-1.0.0-Setup.zip)
 
@@ -65,6 +65,19 @@ codex mcp get multi-codex-cursor --json
 | status / screenshot | `{"agent_id":"worker_a"}` |
 | pointer | `{"agent_id":"worker_a","x":100,"y":80,"click":false}` |
 | bind 解绑 | `{"agent_id":"worker_a","hwnd":0,"pid":0}` |
+
+## 1.2.0-dev 后台输入兼容
+
+在 bind 中设置 input_mode。解绑或重新绑定会清除该代理的临时状态。默认 background 保留原行为。首次使用先在无副作用的控件测试，观察 status.input，再用截图或控件信息核验。
+
+| 模式 | 行为 |
+| --- | --- |
+| background | 定点投递窗口消息，显式的 UIA 工具仍可使用。 |
+| accessibility | 仅允许 UIA 输入。带 element_id 和 state_id 的普通左键点击或计划内带 selector 的点击优先使用 Invoke，拒绝坐标回退。 |
+| pseudo_focus | 向目标控件队列发送 WM_SETFOCUS 通知，在真实焦点未落到该控件时尝试发送配对的 WM_KILLFOCUS。同进程并发伪焦点操作互斥。QQ、微信、Chrome、Edge 和其他 Chrome_WidgetWin 窗口只为键盘和文字操作发送通知，鼠标保持后台投递。请使用完整点击或 drag，不能跨请求按住按键。 |
+| auto | 有明确元素目标时优先 UIA Invoke。其余读取当前服务内按可执行文件路径和窗口类保存的偏好，缺省为 background。显式模式绑定时设 remember_mode=true 可记录偏好，重新记住 background 可撤销伪焦点选择。最多 64 条，重启清空。 |
+
+status.input 报告实际路径 last_method、目标线程 focus、active、caret 句柄、通知次数 pulses 以及前台告警 foreground_alert。0 表示未检测到绑定范围内的句柄。failure 仅给出最近失败类别。非默认模式操作后若目标进入前台，会暂停该代理，检查界面后由用户决定是否恢复。应用可能忽略通知或自行激活，无法保证绝对隔离。文件选择框等同进程所属弹窗也会触发前台保护。保护只能中止后续输入，不能阻止系统切换或撤销已投递的操作。不要重放不确定的操作。
 
 ## 1.1.0-dev 本地视觉决策
 
@@ -163,6 +176,12 @@ codex mcp get multi-codex-cursor --json
 **状态与重试**　使用最新观察返回的 state_id 校验窗口与控件布局。元素索引仅对该次观察有效。变更操作可传 request_id，本通道存活期间缓存最近 128 个请求标识，重复请求会被拒绝。可附加 `"verify":{"condition":"element_exists","name":"完成"}`，检查 verification.matched。超时、错误或页面变化后先重新观察，不自动重发。状态检查无法保证识别纯画布变化。
 
 **截图**　backend 支持 auto、wgc、print。auto 优先使用 WGC，失败或画面纯色时尝试 PrintWindow。region 指定 x、y、width、height，max_width 等比例缩小。metadata=true 时先返回元数据，使用 origin 加上截图坐标乘 client_per_pixel 还原输入坐标。默认尝试遮盖 UIA 标注的密码控件，不能识别所有敏感信息。只在可信界面上截图。
+
+**跨虚拟桌面读取**　当 DWM 隐藏窗口时，`status`、`get_ui_tree` 和截图元数据会报告 `cloaked=true`、`frame_may_be_stale=true`。普通截图仍把 PNG 放在首项，随后追加警告。隐藏期间，像素等待会拒绝核验，`run_policy` 会阻止按颜色发送动作。窗口未隐藏也不能保证应用及时重绘。
+
+读取 `get_ui_tree(include_text=true)`。若 `document_available=true`，把 `document_id` 传给 `wait_for` 作为 `document_changed` 的 `baseline`，或用 `document_contains` 加 `contains` 查找指定文字。这两个条件也可用于 `verify`。命中后重新读取 `document_text`，检查最新消息、发送者和草稿。旧消息也可能包含目标文字。仅检查首个可读的非密码 UIA 文档，最多 32768 个 UTF-16 代码单元。提供程序可能暂停更新或省略内容。无法确认时停止输入，无需切桌面或激活窗口。
+
+若 UIA 正文也疑似停滞，允许滚动时，可对最新 `state_id` 下的 Document 调用 `invoke_element`。选择 `action=scroll_text_into_view` 并传 `contains`，会滚动到区分大小写的最后一个匹配位置。选择 `action=scroll_document_end` 会滚动到文档最后一个字符，该位置可能属于侧栏。两者都只请求滚动，无需点击按钮或移动输入光标。随后再次读树。提供程序接受滚动请求无法证明正文已刷新。
 
 **输入隔离**　绑定可加 task、六位 RGB color 和 tray。pointer 支持 preview、move、hover、click、double_click、down、up；button 取 left、right、middle，click_count 取 1–5。按下后空闲 5 秒会尝试释放。拖动可传 path 数组。scroll 的 axis 支持 horizontal。key 支持字母、数字、F1–F12 和原有命名键。原生 Edit 的 Ctrl+A/Z/C/X/V 走编辑命令，复制粘贴仅使用当前代理的私有缓冲区。其他组合键需匹配应用已启用的原生菜单快捷键。没有安全映射时会拒绝，不使用全局键鼠注入。后台窗口、控件提供程序和第三方应用仍可能改变焦点或忽略请求。
 
