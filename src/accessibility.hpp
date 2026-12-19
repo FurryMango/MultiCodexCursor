@@ -41,13 +41,15 @@ struct Elements {
     ComPtr<IUIAutomationTreeWalker> walker;
     ComPtr<IUIAutomationCacheRequest> cache;
     vector<Element> nodes;
+    vector<int> parents;
     J flat=J::array(),selected=J::array(),focus=nullptr,root;
     string selection,document;
     bool documentAvailable=false;
     POINT origin{};
     bool limited=false,details=false;
     int limit=150;
-    J read(IUIAutomationElement* node,int depth){
+    J read(IUIAutomationElement* node,int depth,int parent=-1){
+        parents.push_back(parent);
         int index=(int)nodes.size();
         nodes.emplace_back(node);
         RECT r{};
@@ -84,8 +86,8 @@ struct Elements {
         Element child;
         walker->GetFirstChildElementBuildCache(node,cache.Get(),&child);
         while(child){
-            if(depth>=10 || (int)nodes.size()>=limit){limited=true;break;}
-            result["children"].push_back(read(child.Get(),depth+1));
+            if(depth>=32 || (int)nodes.size()>=limit){limited=true;break;}
+            result["children"].push_back(read(child.Get(),depth+1,index));
             Element next;
             walker->GetNextSiblingElementBuildCache(child.Get(),cache.Get(),&next);
             child=move(next);
@@ -134,7 +136,7 @@ struct Elements {
 };
 struct Observation {
     Elements elements;
-    string snapshot,signature;
+    string snapshot,signature,windowTitle;
     wstring clipboard;
     deque<string> requests;
     J image;
@@ -171,14 +173,31 @@ HRESULT scrollDocument(IUIAutomationElement* e,const J& a,bool byText){
     return range->ScrollIntoView(FALSE);
 }
 
+// Identity is scoped to the bound window and the last snapshot. Do not
+// substitute a similarly named element if the original provider disappeared.
+int locateSame(const Elements& before,const Elements& now,int old){
+    check(old>=0 && old<int(before.nodes.size()),"Invalid element");
+    auto key=before.flat[old];key.erase("element_id");
+    int found=-1;
+    for(int i=0;i<int(now.nodes.size());++i){
+        auto candidate=now.flat[i];candidate.erase("element_id");
+        if(candidate!=key)continue;
+        BOOL same=FALSE;
+        if(FAILED(now.api->CompareElements(before.nodes[old].Get(),now.nodes[i].Get(),&same))||!same)continue;
+        int a=before.parents[old],b=now.parents[i];
+        if(a!=b && (a<0||b<0))continue;
+        if(a>=0 && (FAILED(now.api->CompareElements(before.nodes[a].Get(),now.nodes[b].Get(),&same))||!same))continue;
+        check(found<0,"Ambiguous element identity");
+        found=i;
+    }
+    check(found>=0,"Element changed; observe again");
+    return found;
+}
 J elementAction(const string& name,const J& a){
     int index=a.at("element_id").get<int>();
     check(index>=0 && index<(int)observation->elements.nodes.size(),"Observe the element first");
     Elements current; current.scan(false,observation->elements.limit);
-    BOOL same=FALSE;
-    check(index<(int)current.nodes.size() && current.flat[index]==observation->elements.flat[index] &&
-        SUCCEEDED(current.api->CompareElements(observation->elements.nodes[index].Get(),current.nodes[index].Get(),&same)) && same,
-        "Element changed; observe again");
+    index=locateSame(observation->elements,current,index);
     auto e=current.nodes[index];
     int pid=0;
     check(SUCCEEDED(e->get_CurrentProcessId(&pid)) && DWORD(pid)==target.pid && !privateNode(e.Get()),"Foreign or protected element");
@@ -187,6 +206,21 @@ J elementAction(const string& name,const J& a){
     string action=name=="set_value"?"set_value":a.value("action","invoke");
     HRESULT hr=E_NOINTERFACE;
     session::guard();
+    if(action=="set_value" && a.contains("expected_value"))
+        check(elementText(e.Get(),false,true)==a.at("expected_value"),"Original text changed");
+    if(bg::action.revalidated && action=="set_value")
+        check(a.contains("expected_value"),"Stale write requires expected_value");
+    if(action=="set_value"){
+            check(a.contains("expected_value"),"Pass expected_value in strict mode");
+            auto result=adapterWrite(e.Get(),a.at("value"),a.at("expected_value"));
+            result["element_id"]=index;
+            return result;
+        }
+        bg::allow(action=="invoke","Strict: UIA action may activate");
+        auto result=adapterInvoke(e.Get());
+        result["element_id"]=index;
+        return result;
+    }
     if(action=="set_value"){
         auto value=wide(a.at("value").get<string>());
         check(value.size()<=32768,"Value too long");

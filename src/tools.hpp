@@ -54,7 +54,8 @@ J toolsList(){
     add("get_text","Read text or selection from a non-password element.",text,required);
     auto set=element;
     set["value"]=s;
-    add("set_value","Replace editable value via UIA ValuePattern.",set,{"element_id","state_id","value"},true);
+    set["expected_value"]=s;
+    add("set_value","Replace editable value. Strict and locally revalidated writes require expected_value matching the complete old text.",set,{"element_id","state_id","value"},true);
     element["action"]=choice({"invoke","toggle","select","expand","collapse","add_to_selection","remove_from_selection","scroll_into_view","scroll_document_end","scroll_text_into_view"});
     element["contains"]=s;
     add("invoke_element","Invoke an observed UIA element. For a Document, explicitly scroll_document_end or scroll_text_into_view with contains (last exact match). This may change scroll position. Re-read the tree.",element,required,true);
@@ -101,6 +102,7 @@ J toolsList(){
     step["pattern"]=element["action"];
     step["steps"]=num;
     step["duration_ms"]=n;
+    step["expected_value"]=s;
     step["qq_chat"]=s;
     step["ref"]=n;
     step["selector"]=objectSpec(filter);

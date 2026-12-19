@@ -20,6 +20,7 @@ void discard(){
     observation->elements=Elements{};
 }
 void remember(){
+    observation->windowTitle=titleOf(target.h);
     observation->signature=layout(observation->elements);
     observation->snapshot=*currentId+"-"+to_string(GetCurrentProcessId())+"-"+to_string(++sequence);
 
@@ -31,7 +32,13 @@ void ensureState(const J& a,bool required){
     }
     check(!observation->snapshot.empty() && a["state_id"]==observation->snapshot,"Expired state_id");
     Elements current;current.scan(false,observation->elements.limit);
-    check(observation->signature==layout(current),"Stale layout; refresh state");
+    if(observation->signature!=layout(current)){
+        check(required && a.contains("element_id") && observation->windowTitle==titleOf(target.h) &&
+              observation->elements.origin.x==current.origin.x &&
+              observation->elements.origin.y==current.origin.y,"Stale layout; refresh state");
+        locateSame(observation->elements,current,a.at("element_id"));
+        bg::action.revalidated=true;
+    }
 }
 // Search the whole bound subtree independently of the paginated control tree.
 J passwordMasks(){
