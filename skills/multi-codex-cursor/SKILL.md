@@ -7,6 +7,11 @@ description: Windows 桌面界面操作首选。用户要求控制应用、点�
 
 优先用后台窗口消息操作 Windows 应用。遵守用户指定的工具、已授权的操作范围和更高优先级的工具要求。专用 API 能直接完成的非界面任务可直接使用。
 
+## 1.4 严格后台模式
+
+如果服务同时支持 probe_capabilities 和 background_policy，默认绑定时传 background_policy="strict"，每个代理独立设置。绑定后先只读探测，控件未加载可再探测。严格模式禁止伪焦点及直接启动，不自动降级到 compatible。用户明确选择兼容模式时再用 compatible。严格 set_value 要传完整 expected_value，旧草稿仍须明确授权。微信可按需探测 visual_search=true，search_hint 不能证明焦点，禁止据此盲打。自绘窗口没有可验证控件时报告限制。
+检查 transaction.dispatched、effect_verified、foreground_changed 及逐步结果。异常也可能已改变界面，不能盲目重发。按窗口暂停，切勿抢回前台。不得用启动或重绑绕过用户接管。
+
 ## 1.3 快速操作
 
 - 获准委派时首选 mcc_astra（gpt-6.3-astra，low）。用户明确要求 Terra Low 子代理时，选 mcc_terra（gpt-6.1-terra，low）。支持时使用独立上下文，只传目标窗口、授权边界、唯一 agent_id、任务、完成条件。复用同一任务的代理，不跨任务泄漏上下文。不可用时说明限制。主代理统一协调，避免每步新建代理。

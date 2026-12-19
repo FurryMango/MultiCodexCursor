@@ -1,4 +1,4 @@
-# MultiCodexCursor 1.3.2-dev
+# MultiCodexCursor 1.4.0-dev
 
 [简体中文](README.md) · **English** · [Download the v1.3.0 setup ZIP](https://github.com/FurryMango/MultiCodexCursor/releases/download/v1.3.0/MultiCodexCursor-1.3.0-Setup.zip)
 
@@ -80,6 +80,17 @@ Call execute_plan on an existing binding. Choose steps or a. Both forms use full
 - get_ui_tree(compact=true) returns enabled control rows. Pass the same state_id with ["ref",id] for Invoke-capable elements. Identity changes abort execution. minimal retains evidence, compact adds actions, debug returns full logs. Inspect stopped_at and operation_may_be_partial on errors. Never replay blindly.
 - inspect_frame with include_image=true and auto_delta=true tracks delivered images. Apply origin and client_per_pixel, replacing the image on reset. Omit since. Refresh occurs every 30 observations or at 75% bounding area. Use backend=wgc and watch=true to prepare a fixed region on idle lane ticks. watch=false stops preparation and unbinding clears caches. OCR retains up to eight results keyed by masked pixels, geometry and language. adaptive=true estimates stability from observed intervals. Verify important outcomes explicitly.
 - performance reports per-lane traffic, samples, hits and timing. Measure end-to-end latency on the client. Idle perception adds load. Prefer wait_for for static tasks.
+
+## Strict background mode (1.4.0-dev)
+
+[Eight-app Windows compatibility results and test conditions (Chinese)](docs/background-compatibility.md)
+
+This branch exposes 31 tools. Bind each agent separately with `background_policy="strict"`, then call `probe_capabilities`. Older clients default to `compatible`. Strict mode rejects pseudo-focus, launching apps and unverified keyboard or pointer routes on custom windows. Applications can still activate themselves. A monitored takeover pauses the binding without reclaiming focus.
+
+- Native Edit and push buttons use WM_SETTEXT and parent commands. Pass both expected_value and value to set_value. Unrelated changes can be tolerated only when control identity, parent, attributes and geometry still match. Expired snapshots remain invalid.
+- Chromium, Electron and CloudMusic use matching renderer MSAA and UIA controls. Repeat read-only discovery if the tree is still loading. Missing renderer support never triggers a fallback click in strict mode.
+- Qt and Weixin require a verified editable field. Optional `visual_search=true` looks for the Weixin search hint. A visual hint does not prove focus or permission to type. QQ retains its dedicated provider.
+- Inspect transaction.dispatched, effect_verified and foreground_changed. Batch verification applies to the latest dispatch. Consult step records for individual results. Invoking a send button does not confirm delivery. Inspect uncertain effects before any further operation.
 
 ## Background chat (1.3.2-dev and later)
 

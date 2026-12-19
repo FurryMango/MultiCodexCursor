@@ -1,4 +1,4 @@
-# MultiCodexCursor 1.3.2-dev
+# MultiCodexCursor 1.4.0-dev
 
 **简体中文** · [English](README.en.md) · [下载 v1.3.0 一键部署包](https://github.com/FurryMango/MultiCodexCursor/releases/download/v1.3.0/MultiCodexCursor-1.3.0-Setup.zip)
 
@@ -80,6 +80,17 @@ codex mcp get multi-codex-cursor --json
 - get_ui_tree(compact=true) 返回可用控件行。传入同一 state_id，使用 ["ref",编号] 调用支持 Invoke 的控件。身份变化时中止。minimal 保留验证证据，compact 增加动作名，debug 返回完整日志。失败时检查 stopped_at 和 operation_may_be_partial，勿自动重放。
 - inspect_frame 使用 include_image=true 和 auto_delta=true 自动跟踪已返回的图像。按 origin 与 client_per_pixel 拼接，reset 时替换整图。不要同时传 since。每 30 次或变化范围覆盖至少 75% 时刷新。固定区域可加 backend=wgc、watch=true 在通道空闲时预处理。watch=false 停止预处理，解绑清除缓存。OCR 按遮罩后的区域像素、位置和语言复用最近 8 条结果。adaptive=true 用观测间隔估计稳定期，重要操作另加明确后置条件。
 - performance 记录每个通道的字节、采样、命中和时间。端到端耗时应在客户端另计。后台视觉处理仍有开销，静态场景优先用 wait_for。
+
+## 严格后台模式（1.4.0-dev）
+
+[查看八款 Windows 应用的实测结果与复测条件](docs/background-compatibility.md)
+
+本分支有 31 个工具。绑定时指定 `background_policy="strict"`，再调用 `probe_capabilities`。各代理各自绑定，旧客户端省略时沿用 `compatible`。严格模式拒绝主动伪焦点、启动程序、未验证的自绘窗口按键与坐标点击。应用仍可能自行激活，监控发现目标进入前台就暂停，不抢回焦点。
+
+- Win32 编辑框使用 WM_SETTEXT，标准按钮用父窗口命令。严格模式下 set_value 同时传入 expected_value 和 value。其他区域变化后，必须能重新确认原控件、原父级、可见属性和位置，过期的 state_id 仍会拒绝。
+- Chromium、Electron 和网易云音乐使用渲染器 MSAA 和 UIA 双重核对。首次探测控件树可能尚未加载，可稍后再做只读探测。若没有可见渲染器，不自动退回高风险输入。
+- Qt 和微信仅对可确认的可编辑节点写入。微信可用 `visual_search=true` 识别左上角搜索提示。search_hint 只是定位线索，不能证明焦点或允许打字。QQ 保留专用通道。
+- 检查 transaction 的 dispatched、effect_verified 和 foreground_changed。批处理反映最近一次投递的验证状态，逐步结果以步骤日志为准。发送控件调用不证明送达。遇到异常先重新观察，不自动重试。
 
 ## 后台聊天（1.3.2-dev 起）
 
