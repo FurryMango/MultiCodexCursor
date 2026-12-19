@@ -52,7 +52,7 @@ auto locate(int x,int y){
 #include <sstream>
 #include <deque>
 #include <condition_variable>
-constexpr char version[]="1.3.0";
+constexpr char version[]="1.3.2-dev";
 wstring wide(const string& s){
     if(s.empty())return {};
     check(s.size()<=131072 && s.find('\0')==string::npos,"Invalid string");
@@ -281,7 +281,7 @@ struct Lane {
             rt.queued=job.ahead;
             rt.times["queue"].add(elapsedMs(job.enqueued));
             auto name=msg.at("params").at("name");
-            if(job.cancelled || (job.epoch!=binding.userEpoch && (name=="execute_plan" || name=="run_policy" ||
+            if(job.cancelled || (job.epoch!=binding.userEpoch && (name=="chat_control" || name=="execute_plan" || name=="run_policy" ||
                name=="pointer" || name=="key" || name=="type_text" || name=="drag" || name=="scroll" ||
                name=="invoke_element" || name=="set_value" || name=="perform_secondary_action" || name=="window_action"))){
                 sendReply({{"jsonrpc","2.0"},{"id",runningId},{"result",plans::response(

@@ -76,6 +76,12 @@ J toolsList(){
     xy.erase("key");xy["text"]=s;
     xy["qq_chat"]=s;
     add("type_text","Post Unicode characters. For QQ pass qq_chat=exact visible conversation title and a point inside its focused empty editor to write and verify a single-line draft only.",xy,{"x","y","text"},true);
+    auto endpoint=objectSpec({{"automation_id",s},{"name",s}});
+    add("chat_control","One authorized background action per request. QQ: search(query), switch(query,result_name,title), draft(title,text), send(title,text,confirm=true). Match complete result name, header and draft. Other apps require exact UIA selectors. Never replay an uncertain send.",
+        {{"action",choice({"search","switch","draft","send"})},{"query",s},{"result_name",s},{"title",s},
+         {"text",s},{"expected_draft",s},{"confirm",b},{"search_selector",endpoint},
+         {"result_selector",endpoint},{"editor_selector",endpoint},{"header_selector",endpoint},{"send_selector",endpoint}},
+        {"request_id","action"},true);
     add("wait_for","Event-driven wait with polling fallback. For UIA Documents use document_contains with contains or document_changed with optional document_id as baseline. Visual baselines come from inspect_frame.frame_id. motion counts visual changes. animation_finished requires motion then stability.",wait,{"condition"});
     J point=objectSpec({{"x",n},{"y",n}},{"x","y"});
     J vision={{"region",region},{"backend",wait["backend"]},{"max_width",n},{"since",s},{"include_image",b},{"auto_delta",b},{"watch",b},

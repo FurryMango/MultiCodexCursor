@@ -142,6 +142,7 @@ J view(const string& name,const J& a){
 }
 
 #include "wait.hpp"
+#include "chat.hpp"
 
 J agents(){
     J rows=J::array();
@@ -276,5 +277,6 @@ J call(const string& name,const J& a){
         lock_guard<mutex> lock(session::ctx->buttonLock);
         check(!session::ctx->heldControl,"Release the virtual button before another input");
     }
+    if(name=="chat_control")return chat::run(a);
     return input(name,a);
 }
