@@ -1,6 +1,6 @@
-# MultiCodexCursor 1.4.0-dev
+# MultiCodexCursor 1.4.0
 
-**简体中文** · [English](README.en.md) · [下载 v1.3.0 一键部署包](https://github.com/FurryMango/MultiCodexCursor/releases/download/v1.3.0/MultiCodexCursor-1.3.0-Setup.zip)
+**简体中文** · [English](README.en.md) · [下载 v1.4.0 一键部署包](https://github.com/FurryMango/MultiCodexCursor/releases/download/v1.4.0/MultiCodexCursor-1.4.0-Setup.zip)
 
 Windows x64 的后台窗口操作服务，使用 C++17、Win32、GDI+ 和 MCP stdio。让 Codex 在指定窗口中点击、拖动、输入、读取控件并验证结果，同时尽量让你继续使用真实鼠标。不同代理可以并行操作不同窗口。
 
@@ -81,7 +81,7 @@ codex mcp get multi-codex-cursor --json
 - inspect_frame 使用 include_image=true 和 auto_delta=true 自动跟踪已返回的图像。按 origin 与 client_per_pixel 拼接，reset 时替换整图。不要同时传 since。每 30 次或变化范围覆盖至少 75% 时刷新。固定区域可加 backend=wgc、watch=true 在通道空闲时预处理。watch=false 停止预处理，解绑清除缓存。OCR 按遮罩后的区域像素、位置和语言复用最近 8 条结果。adaptive=true 用观测间隔估计稳定期，重要操作另加明确后置条件。
 - performance 记录每个通道的字节、采样、命中和时间。端到端耗时应在客户端另计。后台视觉处理仍有开销，静态场景优先用 wait_for。
 
-## 严格后台模式（1.4.0-dev）
+## 严格后台模式（1.4.0）
 
 [查看八款 Windows 应用的实测结果与复测条件](docs/background-compatibility.md)
 
@@ -122,7 +122,7 @@ status.input 报告实际路径 last_method、目标线程 focus、active、care
 
 ## 本地视觉决策
 
-v1.3.0 部署包提供 29 个工具。安装后在新会话中确认工具列表含 `run_policy`。以下只读示例等待指定像素接近蓝色。先用 `inspect_frame` 标定目标客户区及 RGB，按次更换 request_id。
+v1.4.0 部署包提供 31 个工具。安装后在新会话中确认工具列表含 `run_policy`。以下只读示例等待指定像素接近蓝色。先用 `inspect_frame` 标定目标客户区及 RGB，按次更换 request_id。
 
 ```json
 {

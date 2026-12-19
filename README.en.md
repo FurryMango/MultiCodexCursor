@@ -1,6 +1,6 @@
-# MultiCodexCursor 1.4.0-dev
+# MultiCodexCursor 1.4.0
 
-[简体中文](README.md) · **English** · [Download the v1.3.0 setup ZIP](https://github.com/FurryMango/MultiCodexCursor/releases/download/v1.3.0/MultiCodexCursor-1.3.0-Setup.zip)
+[简体中文](README.md) · **English** · [Download the v1.4.0 setup ZIP](https://github.com/FurryMango/MultiCodexCursor/releases/download/v1.4.0/MultiCodexCursor-1.4.0-Setup.zip)
 
 MultiCodexCursor lets Codex inspect and operate Windows apps while you keep using your mouse. Each agent gets a virtual pointer and can work in its own window. The C++17 server uses Win32 window messages, GDI+ overlays and MCP over stdio. Apps may still take focus or ignore background input.
 
@@ -81,7 +81,7 @@ Call execute_plan on an existing binding. Choose steps or a. Both forms use full
 - inspect_frame with include_image=true and auto_delta=true tracks delivered images. Apply origin and client_per_pixel, replacing the image on reset. Omit since. Refresh occurs every 30 observations or at 75% bounding area. Use backend=wgc and watch=true to prepare a fixed region on idle lane ticks. watch=false stops preparation and unbinding clears caches. OCR retains up to eight results keyed by masked pixels, geometry and language. adaptive=true estimates stability from observed intervals. Verify important outcomes explicitly.
 - performance reports per-lane traffic, samples, hits and timing. Measure end-to-end latency on the client. Idle perception adds load. Prefer wait_for for static tasks.
 
-## Strict background mode (1.4.0-dev)
+## Strict background mode (1.4.0)
 
 [Eight-app Windows compatibility results and test conditions (Chinese)](docs/background-compatibility.md)
 
@@ -115,7 +115,7 @@ pseudo_focus posts WM_SETFOCUS to a control and attempts a matching WM_KILLFOCUS
 
 ## Local visual decisions
 
-The v1.3.0 setup ZIP includes 29 tools. After installation, verify that a new session lists `run_policy`. Calibrate client coordinates and colors with inspect_frame. This read-only example waits for blue.
+The v1.4.0 setup ZIP includes 31 tools. After installation, verify that a new session lists `run_policy`. Calibrate client coordinates and colors with inspect_frame. This read-only example waits for blue.
 
 ```json
 {
