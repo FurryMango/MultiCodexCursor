@@ -24,7 +24,7 @@ $requests=@(
 $reply=$requests | & $exe | ForEach-Object {ConvertFrom-Json -InputObject $_}
 if($LASTEXITCODE -ne 0 -or $reply.Count -ne 3){throw 'MCP handshake failed'}
 $tools=($reply | Where-Object id -eq 2).result.tools
-foreach($tool in 'windows','bind','status','screenshot','get_ui_tree','pointer','scroll','drag','type_text','key','list_apps','launch_app','window_action','get_related_windows','get_window_state','find_element','get_text','invoke_element','set_value','perform_secondary_action','wait_for','pause','resume','list_agents','capture_audio','performance','execute_plan','inspect_frame','run_policy','chat_control'){
+foreach($tool in 'windows','bind','status','screenshot','get_ui_tree','pointer','scroll','drag','type_text','key','list_apps','launch_app','window_action','get_related_windows','get_window_state','find_element','get_text','invoke_element','set_value','perform_secondary_action','wait_for','pause','resume','list_agents','capture_audio','performance','execute_plan','inspect_frame','run_policy','chat_control','probe_capabilities'){
     if(!($tools | Where-Object name -eq $tool).inputSchema.properties.agent_id){throw "Missing agent_id on $tool"}
 }
 $status=($reply | Where-Object id -eq 3).result.content[0].text | ConvertFrom-Json
