@@ -17,21 +17,26 @@ async def run():
         print(len(tools), sorted(tools))
         assert tools==set(("windows bind status screenshot get_ui_tree pointer scroll drag type_text key "
             "list_apps launch_app window_action get_related_windows get_window_state find_element get_text "
-            "invoke_element set_value perform_secondary_action wait_for pause resume list_agents capture_audio performance execute_plan inspect_frame run_policy").split())
+            "invoke_element set_value perform_secondary_action wait_for pause resume list_agents capture_audio performance execute_plan inspect_frame run_policy chat_control").split())
         h=u.CreateWindowExW(0x08000080,"STATIC","MCC advanced test",0x80000000,30,30,420,210,None,None,None,None)
         edit=u.CreateWindowExW(0,"EDIT","initial",0x50800080,10,60,210,30,h,None,None,None)
         box=u.CreateWindowExW(0,"BUTTON","Toggle",0x50000003,10,10,210,40,h,None,None,None)
         assert h and edit and box
         u.ShowWindow(h,8)
         messages=[]
+        testing_chat=True
+        controls=[]
         async def pump():
             m=w.MSG()
             while True:
                 while u.PeekMessageW(c.byref(m),None,0,0,1):
                     messages.append((m.hWnd,m.message,m.wParam))
+                    if testing_chat and m.hWnd==h and m.message==273 and len(controls)==5:
+                        if m.wParam==101:u.SetWindowTextW(controls[2],"Alex")
+                        if m.wParam==104:u.SetWindowTextW(controls[3],"")
                     u.TranslateMessage(c.byref(m))
                     u.DispatchMessageW(c.byref(m))
-                await asyncio.sleep(.003)
+                await asyncio.sleep(0 if testing_chat else .003)
         task=asyncio.create_task(pump())
         async def send(name,/,fail=False,**kw):
             res=await asyncio.wait_for(client.call_tool(name,dict(agent_id='integration',**kw)),15)
@@ -39,6 +44,36 @@ async def run():
             if fail:return res.content[0].text
             return json.loads(res.content[0].text)
         try:
+            await send("bind",hwnd=h,pid=os.getpid(),tray=False,task="tests")
+            await send("chat_control",True,action="send",request_id="no-confirm",title="test",text="123")
+            await send("chat_control",True,action="search",request_id="no-selector",query="abc")
+            # An independent native UIA client with no app-specific class names.
+            for i,(kind,label) in enumerate([("EDIT",""),("BUTTON","Alex (contact)"),
+                    ("BUTTON","Before"),("EDIT",""),("BUTTON","Submit draft")]):
+                win=u.CreateWindowExW(0,kind,label,0x50000000,230,10+i*37,165,30,h,100+i,None,None)
+                assert win
+                controls.append(win)
+            async def chat(action,request,fail=False,**kwargs):
+                return await send("chat_control",fail,action=action,request_id=request,**kwargs)
+            search=dict(search_selector=dict(automation_id="100"),result_selector=dict(name="Alex (contact)"),
+                        query="Alex")
+            assert (await chat("search","q1",**search))["results"]==["Alex (contact)"]
+            common=dict(title="Alex",header_selector=dict(name="Alex"))
+            assert (await chat("switch","q2",result_name="Alex (contact)",**search,**common))["verified"]
+            draft=dict(**common,editor_selector=dict(automation_id="103"),text="test")
+            assert (await chat("draft","q3",**draft))["verified"]
+            await chat("draft","q4",True,**draft)
+            dispatch=dict(**draft,send_selector=dict(name="Submit draft"),confirm=True)
+            await chat("send","q5",True,**dict(dispatch,text="wrong"))
+            await chat("send","q6",True,**dict(dispatch,title="wrong"))
+            result=await chat("send","q7",**dispatch)
+            assert result["invoked"] and result["draft_cleared"],result
+            await chat("send","q7",True,**dispatch)
+            assert sum(hwnd==h and msg==273 and wp==104 for hwnd,msg,wp in messages)==1
+            testing_chat=False
+            for win in controls:u.DestroyWindow(win)
+            # End the monitored chat session before the legacy UIA toggle test.
+            await send("bind",hwnd=0,pid=0)
             await send("bind",hwnd=h,pid=os.getpid(),tray=False,task="tests")
             assert len((await send("list_agents"))["agents"])==1
             assert (await send("window_action",action="inspect"))["pid"]==os.getpid()
