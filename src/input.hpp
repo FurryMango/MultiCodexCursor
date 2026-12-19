@@ -10,6 +10,7 @@ int bounded(const J& args,const char* field,int low,int high){
 #include "windows.hpp"
 #include "focus.hpp"
 #include "pointer.hpp"
+#include "qq_draft.hpp"
 J input(const string& name,const J& args){
     Timing timing{"dispatch"};
     int x=bounded(args,"x",0,32767),y=bounded(args,"y",0,32767);
@@ -22,6 +23,7 @@ J input(const string& name,const J& args){
               inspect(h).pid==target.pid && GetAncestor(h,GA_ROOT)==target.h,"Window changed");
     };
     guard();
+    if(name=="type_text" && args.contains("qq_chat"))return qqdraft::write(args,{sx,sy});
     focus::Pulse pulse(h,name=="type_text"||name=="key");
     guard();
     J result={{"control",uintptr_t(h)},{"posted",true}};

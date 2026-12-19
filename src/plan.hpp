@@ -65,6 +65,9 @@ void validateList(const J& list,const J& stepSchema,int depth,int& count,bool re
         check(actions.count(act),"Unsupported step");
         if(s.value("pattern","")=="scroll_text_into_view")
             check(!s.value("contains","").empty(),"Missing scroll target text");
+        if(s.contains("qq_chat"))check(act=="type_text" && focus::current().profile=="qq" &&
+            !s.at("qq_chat").get<string>().empty() && s.at("text").get<string>().find_first_of("\r\n")==string::npos,
+            "Invalid QQ draft step");
         bool conditional=act=="if" || act=="wait_for";
         bool read=conditional || act=="delay" || act=="stop" || act=="inspect_frame" || act=="screenshot";
         check(conditional==s.contains("condition"),"Use a condition only with if or wait_for");

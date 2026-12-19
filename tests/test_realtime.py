@@ -129,6 +129,9 @@ async def test():
             async def short(key, rows, **kw):
                 return await send("execute_plan", request_id=key, a=rows, response="minimal", **kw)
 
+            await send("type_text", x=40, y=90, text="draft", qq_chat="test", fail=True)
+            await plan("wrong-app", click, dict(action="type_text", x=40, y=90, text="draft", qq_chat="test"), fail=True)
+            assert field()=="alpha"
             await short("invalid-short", [["c",375,210],["k","left"]], fail=True)
             await short("both", [["c",375,210]], steps=[click], fail=True)
             await short("ref-no-state", [["ref",0]], fail=True)

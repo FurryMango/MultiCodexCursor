@@ -74,7 +74,8 @@ J toolsList(){
     xy["key"]=s;
     add("key","Single key, F1-F12, native Edit Ctrl+A/Z/C/X/V (private clipboard), or matching enabled native menu accelerator. No global input.",xy,{"x","y","key"},true);
     xy.erase("key");xy["text"]=s;
-    add("type_text","Post Unicode characters without focusing or clearing a control.",xy,{"x","y","text"},true);
+    xy["qq_chat"]=s;
+    add("type_text","Post Unicode characters. For QQ pass qq_chat=exact visible conversation title and a point inside its focused empty editor to write and verify a single-line draft only.",xy,{"x","y","text"},true);
     add("wait_for","Event-driven wait with polling fallback. For UIA Documents use document_contains with contains or document_changed with optional document_id as baseline. Visual baselines come from inspect_frame.frame_id. motion counts visual changes. animation_finished requires motion then stability.",wait,{"condition"});
     J point=objectSpec({{"x",n},{"y",n}},{"x","y"});
     J vision={{"region",region},{"backend",wait["backend"]},{"max_width",n},{"since",s},{"include_image",b},{"auto_delta",b},{"watch",b},
@@ -94,6 +95,7 @@ J toolsList(){
     step["pattern"]=element["action"];
     step["steps"]=num;
     step["duration_ms"]=n;
+    step["qq_chat"]=s;
     step["ref"]=n;
     step["selector"]=objectSpec(filter);
     step["require"]=step["verify"]=step["condition"]=test;
