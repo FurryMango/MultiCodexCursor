@@ -109,7 +109,10 @@ void validateList(const J& list,const J& stepSchema,int depth,int& count,bool re
             check(act!="activate" && act!="invoke_element" && act!="set_value","Missing selector");
             bounded(s,"x",0,target.width-1);bounded(s,"y",0,target.height-1);
         }
-        if(act=="set_value")check(s.contains("value"),"Missing value");
+        if(act=="set_value"){
+            check(s.contains("value"),"Missing value");
+            check(!bg::policy.strict || s.contains("expected_value"),"Strict plan requires expected_value");
+        }
         if(act=="type_text"){
             auto text=s.at("text").get<string>();
             check(!text.empty()&&text.size()<=4096&&wide(text).size()<=1024,"Invalid text");
@@ -264,6 +267,7 @@ struct Plan {
                         log.push_back(entry);
                         throw runtime_error("Postcondition failed; input not retried");
                     }
+                    bg::action.verified=true;
                     if(test["condition"]=="title_changed" || test["condition"]=="title_contains")expectedTitle=titleOf(target.h);
                 }
                 partial=false;
@@ -307,6 +311,7 @@ J execute(const J& raw,const J& schema){
         summary["operation_may_be_partial"]=plan.partial;
         plan.image=nullptr;
     }
+    summary["transaction"]=bg::action.report(failed);
     summary["ok"]=!failed;
     summary["agent_id"]=*currentId;
     compact::summarize(summary,plan.log,args.value("response","debug"),failed);

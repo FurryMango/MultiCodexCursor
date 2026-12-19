@@ -154,7 +154,8 @@ async def test():
             result = await plan("branch", dict(action="if", condition=condition, then=[setter],
                                 **{"else": [dict(action="stop")]}), click, dict(action="screenshot", region=region))
             assert result["ok"] and field()=="done", (result,field())
-            assert "Duplicate" in await plan("branch", click, fail=True)
+            duplicate = await plan("branch", click, fail=True)
+            assert "Duplicate" in duplicate["error"] and not duplicate["transaction"]["dispatched"]
             wrong = dict(action="wait_for", condition=dict(condition="element_exists",name="missing",timeout_ms=35), retries=1)
             bad = await plan("timeout", wrong, click, fail=True)
             assert bad["steps"][0]["condition"]["attempts"]==2

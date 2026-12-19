@@ -194,28 +194,34 @@ J elementAction(const string& name,const J& a){
         if(p){
             BSTR arg=SysAllocStringLen(value.data(),(UINT)value.size());
             check(arg!=nullptr,"Cannot allocate value");
+            bg::action.mark("uia_value");
             hr=p->SetValue(arg);
             SysFreeString(arg);
         }
     }else if(action=="invoke"){
         auto p=pattern<IUIAutomationInvokePattern>(e.Get(),UIA_InvokePatternId);
-        if(p)hr=p->Invoke();
+        if(p){bg::action.mark("uia_invoke");hr=p->Invoke();}
     }else if(action=="toggle"){
         auto p=pattern<IUIAutomationTogglePattern>(e.Get(),UIA_TogglePatternId);
-        if(p)hr=p->Toggle();
+        if(p){bg::action.mark("uia_pattern");hr=p->Toggle();}
     }else if(action=="expand" || action=="collapse"){
         auto p=pattern<IUIAutomationExpandCollapsePattern>(e.Get(),UIA_ExpandCollapsePatternId);
+        if(p)bg::action.mark("uia_pattern");
         if(p)hr=action=="expand"?p->Expand():p->Collapse();
     }else if(action=="select" || action=="add_to_selection" || action=="remove_from_selection"){
         auto p=pattern<IUIAutomationSelectionItemPattern>(e.Get(),UIA_SelectionItemPatternId);
+        if(p)bg::action.mark("uia_pattern");
         if(p)hr=action=="select"?p->Select():action=="add_to_selection"?p->AddToSelection():p->RemoveFromSelection();
     }else if(action=="scroll_document_end" || action=="scroll_text_into_view"){
         check(current.flat[index]["control_type_id"]==UIA_DocumentControlTypeId,"Expected UIA Document");
+        bg::action.mark("uia_scroll");
         hr=scrollDocument(e.Get(),a,action=="scroll_text_into_view");
     }else if(action=="scroll_into_view"){
         auto p=pattern<IUIAutomationScrollItemPattern>(e.Get(),UIA_ScrollItemPatternId);
-        if(p)hr=p->ScrollIntoView();
+        if(p){bg::action.mark("uia_pattern");hr=p->ScrollIntoView();}
     }
     check(SUCCEEDED(hr),"Unsupported or failed UIA action; inspect before retrying");
+    if(action=="set_value" && !privateNode(e.Get()))
+        bg::action.verified=elementText(e.Get(),false)==a.at("value");
     return J{{"action",action},{"element_id",index},{"accepted",true}};
 }

@@ -110,6 +110,7 @@ struct Context {
             post(parent,WM_COMMAND,MAKEWPARAM(GetDlgCtrlID(button),BN_CLICKED),LPARAM(button));
             return;
         }
+        bg::action.mark("uia_invoke");
         check(SUCCEEDED(p->Invoke()),"Invoke uncertain; inspect, never replay");
     }
 };
@@ -127,6 +128,7 @@ void setValue(Context& c,Element e,const string& value){
     c.guard();
     if(auto h=native(e,L"Edit")){
         DWORD_PTR result=0;
+        bg::action.mark("native_edit");
         check(!(GetWindowLongPtrW(h,GWL_STYLE)&(ES_READONLY|ES_PASSWORD)) &&
               SendMessageTimeoutW(h,WM_SETTEXT,0,LPARAM(w.c_str()),SMTO_ABORTIFHUNG|SMTO_BLOCK,500,&result) && result,
               "Native value change uncertain; inspect first");
@@ -134,6 +136,7 @@ void setValue(Context& c,Element e,const string& value){
     }
     BSTR b=SysAllocStringLen(w.data(),UINT(w.size()));
     check(b,"Allocation failed");
+    bg::action.mark("uia_value");
     auto hr=p->SetValue(b);SysFreeString(b);
     check(SUCCEEDED(hr),"Value change uncertain; inspect first");
 }
@@ -153,6 +156,7 @@ void invokeQQ(Context& c,Element e){
         check(t.text==c.a.at("text") && !qqdraft::empty(t),"QQ draft changed");
     }
     c.guard();
+    bg::action.mark("qq_action");
     check(SUCCEEDED(field->accDoDefaultAction(self.v)),"QQ action uncertain; inspect, never replay");
 }
 void searchQQ(Context& c,Element e,const string& query){
@@ -166,6 +170,7 @@ void searchQQ(Context& c,Element e,const string& query){
     c.guard();
     BSTR b=SysAllocStringLen(w.data(),UINT(w.size()));
     check(b,"Allocation failed");
+    bg::action.mark("qq_search");
     HRESULT hr=field->put_accValue(self.v,b);SysFreeString(b);
     check(SUCCEEDED(hr),"Search uncertain; inspect first");
 }

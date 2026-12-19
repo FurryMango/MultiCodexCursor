@@ -120,6 +120,7 @@ J launchApp(const J& a){
     info.fMask=SEE_MASK_NOCLOSEPROCESS|SEE_MASK_FLAG_NO_UI|SEE_MASK_NOASYNC;
     info.lpFile=file.c_str();
     info.nShow=SW_SHOWNOACTIVATE;
+    bg::action.mark("launch");
     check(ShellExecuteExW(&info),"Windows could not launch application");
     DWORD pid=info.hProcess?GetProcessId(info.hProcess):0;
     if(info.hProcess)CloseHandle(info.hProcess);
@@ -151,5 +152,6 @@ J windowAction(const J& a){
            sz?bounded(a,"width",1,32767):r.right-r.left,sz?bounded(a,"height",1,32767):r.bottom-r.top,
            SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOOWNERZORDER|SWP_ASYNCWINDOWPOS|(mv?SWP_NOSIZE:sz?SWP_NOMOVE:0)),"Window change failed");
     }
+    if(!bg::action.dispatched)bg::action.mark("window");
     return J{{"requested",act},{"reobserve",true}};
 }

@@ -29,12 +29,14 @@ void descend(IAccessible* obj,RECT rect,LONG expected,int depth,int& budget,ComP
     LONG count=0;
     if(FAILED(obj->get_accChildCount(&count)) || count<=0)return;
     check(count<=1024,"Too many accessible children");
-    vector<qqdraft::Variant> children(count);
+    struct Children : vector<VARIANT> {
+        using vector<VARIANT>::vector;
+        ~Children(){for(auto& v:*this)VariantClear(&v);}
+    } children(count);
     LONG got=0;
-    static_assert(sizeof(qqdraft::Variant)==sizeof(VARIANT));
-    check(SUCCEEDED(AccessibleChildren(obj,0,count,&children[0].v,&got)),"Search traversal failed");
+    check(SUCCEEDED(AccessibleChildren(obj,0,count,children.data(),&got)),"Search traversal failed");
     for(int i=0;i<got;i++){
-        auto& v=children[i].v;
+        auto& v=children[i];
         ComPtr<IAccessible> child;
         if(v.vt==VT_DISPATCH && v.pdispVal && SUCCEEDED(v.pdispVal->QueryInterface(IID_PPV_ARGS(&child))))
             descend(child.Get(),rect,expected,depth+1,budget,match);
@@ -163,6 +165,7 @@ J write(const J& args,POINT pt,bool automatic=false,const string& expected=""){
     guard();
     BSTR b=SysAllocStringLen(value.data(),UINT(value.size()));
     check(b!=nullptr,"Allocation failed");
+    bg::action.mark("qq_msaa");
     hr=editor->put_accValue(self.v,b);
     SysFreeString(b);
     check(SUCCEEDED(hr),"QQ write uncertain; inspect before retry");

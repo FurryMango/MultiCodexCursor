@@ -180,7 +180,8 @@ J dispatch(const J& msg){
     if(method=="ping") return J::object();
     if(method=="tools/list")return toolsList();
     if(method=="tools/call"){
-        bool error=false;
+        bool error=false,track=false;
+        bg::action={};
         string text;
         try{
             const auto& p=msg.at("params");
@@ -189,6 +190,13 @@ J dispatch(const J& msg){
             if(p.at("name")=="screenshot"||p.at("name")=="get_window_state")
                 return view(p.at("name"),p.value("arguments",J::object()));
             const auto args=p.value("arguments",J::object());
+            string op=p.at("name");
+            track=bg::mutating(op,args);
+            if(track && target.h)bg::action.startedOnTarget=session::foregroundTarget(GetForegroundWindow());
+            if(track && bg::policy.strict && !(op=="pointer" && args.value("action","")=="up")){
+                bg::allow(op!="launch_app","Strict: launch may activate");
+                bg::guard();
+            }
             if(p.at("name")=="run_policy")return policy::run(args,policySchema(),planSchema());
             if(p.at("name")=="execute_plan")return plans::execute(args,planSchema());
             if(p.at("name")=="inspect_frame"){
@@ -199,11 +207,22 @@ J dispatch(const J& msg){
             if(args.contains("verify"))check(args["verify"].is_object() && args["verify"].contains("condition"),"Invalid verification");
             auto condition=args.contains("verify")?baselineFor(args["verify"]):J::object();
             J result=call(p.at("name"),args);
+            if(track && bg::action.dispatched && result.is_object() && result.value("verified",false))bg::action.verified=true;
             if(args.contains("verify")){
                 J verification;
                 try{verification=waitFor(condition);}
                 catch(const exception& e){verification={{"matched",false},{"error",e.what()}};}
+                if(bg::action.dispatched)bg::action.verified=verification.value("matched",false);
                 result={{"operation",move(result)},{"verification",move(verification)}};
+            }
+            if(track && result.is_object()){
+                if(bg::policy.strict && bg::action.dispatched){
+                    WaitForSingleObject(session::ctx->signals->interrupt,45);
+                    auto foreground=GetForegroundWindow();
+                    if(session::foregroundTarget(foreground))session::onForeground(foreground);
+                    error=session::ctx->foregroundAlert || session::paused();
+                }
+                result["transaction"]=bg::action.report(error);
             }
             text=result.dump();
         }catch(const exception& e){error=true;text=e.what();
@@ -213,6 +232,8 @@ J dispatch(const J& msg){
             for(auto word:{"foreground","User input","conflict","intervened","paused","UIA","clipboard","changed","capture","focus","private","Password","message","cancelled","Duplicate"})
                 if(text.find(word)!=string::npos){info.failure=word;break;}
         }
+        if(track && error && (text.empty() || text.front()!='{'))
+            text=J{{"error",text},{"transaction",bg::action.report(true)}}.dump();
         return J{{"isError",error},{"content",J::array({J{{"type","text"},{"text",text}}})}};
     }
     throw runtime_error("Method not found");
@@ -285,7 +306,9 @@ struct Lane {
                name=="pointer" || name=="key" || name=="type_text" || name=="drag" || name=="scroll" ||
                name=="invoke_element" || name=="set_value" || name=="perform_secondary_action" || name=="window_action"))){
                 sendReply({{"jsonrpc","2.0"},{"id",runningId},{"result",plans::response(
-                    {{"ok",false},{"error","Cancelled or user intervened while queued"}},nullptr,true)}});
+                    {{"ok",false},{"error","Cancelled or user intervened while queued"},
+                     {"transaction",{{"status","not_dispatched"},{"dispatched",false},{"effect_verified",false},
+                          {"foreground_changed",binding.foregroundAlert.load()},{"retry_safe",false},{"dispatch_count",0}}}},nullptr,true)}});
             }else{Timing timing{"request"};respond(msg);}
             lock.lock();
             busy=false;bound=target.h!=nullptr;

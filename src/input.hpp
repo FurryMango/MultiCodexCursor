@@ -1,6 +1,7 @@
 #pragma once
 void post(HWND h,UINT msg,WPARAM key,LPARAM data){
     check(PostMessageW(h,msg,key,data),"Message delivery failed; operation may be partial");
+    bg::action.mark("window_message");
 }
 int bounded(const J& args,const char* field,int low,int high){
     const auto& n=args.at(field);
@@ -24,6 +25,7 @@ J input(const string& name,const J& args){
     };
     guard();
     if(name=="type_text" && args.contains("qq_chat"))return qqdraft::write(args,{sx,sy});
+    bg::raw(h,name=="type_text"||name=="key");
     focus::Pulse pulse(h,name=="type_text"||name=="key");
     guard();
     J result={{"control",uintptr_t(h)},{"posted",true}};

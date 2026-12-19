@@ -32,6 +32,11 @@ J pointer(const J& a){
     };
     verify();
     if(action=="down")check(focus::current().route!="pseudo_focus","Use atomic click or drag in pseudo_focus");
+    bg::raw(h);
+    if(bg::policy.strict && bg::cls(h,L"Button")){
+        bg::allow(action=="click" && count==1 && a.value("button","left")=="left","Strict: single click only");
+        bg::button(h);result["posted"]=true;return result;
+    }
     focus::Pulse pulse(h,false);
     verify();
     if(press)session::point(x,y,true);
@@ -104,6 +109,7 @@ UINT menuCommand(HMENU menu,const wstring& chord,int depth=0){
 }
 LRESULT editMessage(HWND h,UINT message,WPARAM wp,LPARAM lp){
     DWORD_PTR out=0;
+    bg::action.mark("edit_message");
     check(SendMessageTimeoutW(h,message,wp,lp,SMTO_ABORTIFHUNG|SMTO_BLOCK,800,&out)!=0,"Edit request timed out; verify before retrying");
     return LRESULT(out);
 }

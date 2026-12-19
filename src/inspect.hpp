@@ -160,4 +160,5 @@ string utf8(BSTR b,int limit=256){
     SysFreeString(b);
     return out;
 }
+#include "background_policy.hpp"
 #include "accessibility.hpp"

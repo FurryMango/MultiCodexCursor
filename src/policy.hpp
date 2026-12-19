@@ -215,6 +215,7 @@ J run(const J& a,const J& spec,const J& planSpec){
     result["confirmations"]=confirmations;
     result["elapsed_ms"]=elapsedMs(start);
     bool failed=result["ok"]!=true;
+    result["transaction"]=bg::action.report(failed);
     return plans::response(move(result),nullptr,failed);
 }
 }
