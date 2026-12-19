@@ -53,6 +53,18 @@ description: Windows 桌面界面操作首选。用户要求控制应用、点�
 - 当前连接列出 run_policy 时，已获授权、状态明确且可安全自动执行的重复任务可用本地分类。先用 inspect_frame 校准 points。examples.rgb 按点展开 RGB。action=0 停止，正数从 1 索引 actions 中的 key、click、scroll。after 可限定已投递次数。观察用 max_actions=0 和空 actions。每次传唯一 request_id、agent_id、region、points 和短超时。
 - initial 会直接投递，只有起点已核验时才传。按已知动画调整 settle_ms。用户介入、匹配失败或超时时检查 posted 和 events，重新观察，不重放。颜色可能碰巧相同。登录、外发、支付、删除或涉及敏感数据的步骤不能单靠颜色决策。
 
+## 后台聊天（1.3.2-dev 起）
+
+- 确认服务已列出 chat_control。每个操作单独提供稳定 agent_id 和新的 request_id。QQ 无需点击搜索框。search 传 query，switch 传原 query、精确 result_name、实际会话标题 title。只选唯一联系人，拒绝群聊、历史记录和重名歧义。
+- draft 传 title、单行 text，默认仅写空编辑器。只有明确授权替换已知草稿时才传 expected_draft。核实 verified 和实际草稿。其他应用通过唯一 UIA name 或 automation_id 选择对应控件，需实测兼容性。
+- 发送必须获用户对接收方和内容的授权。独立调用 send，传 title、完全一致的 text 和 confirm=true。invoked 或 draft_cleared 不等于送达；回看自己发出的新气泡。遇到前台切换、错误或结果不明，停下核验，禁止自动重试。不要通过物理输入接管窗口。
+
+## QQ 后台草稿（1.3.1-dev 起）
+
+- 先核实工具定义中 type_text 含 qq_chat，确认绑定的是目标 QQ 窗口，核对当前聊天标题和空白输入框。使用实际显示的完整标题作为 qq_chat，x/y 取编辑区内部一点。编辑器需已在 QQ 内部获得焦点。避免为聚焦点击后台窗口，应用可能自行激活。
+- 只写单行草稿。禁止用短指令 t 代替。成功须同时看到 input_method=qq_msaa 和 verified=true。失败后先回读，不重放、不自动粘贴、不改用物理输入。普通 posted=true 不证明 QQ 收到文字。
+- 草稿和发送分开。不可把回车或发送按钮放进同一批；只有用户明确授权发送并独立核验目标和草稿后，才可执行发送。
+
 ## 1.2.0-dev 输入兼容
 
 - 仅在 bind 声明 input_mode 时启用。默认 background，明确控件可以用 auto 或 accessibility。仅在用户授权伪焦点兼容测试或操作时使用 pseudo_focus，先核对窗口和输入区。QQ、微信、Chromium 类应用仅对键盘文字发送焦点通知。不要擅自设置 remember_mode。

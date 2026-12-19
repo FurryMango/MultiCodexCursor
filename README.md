@@ -1,4 +1,4 @@
-# MultiCodexCursor 1.3.0
+# MultiCodexCursor 1.3.2-dev
 
 **简体中文** · [English](README.en.md) · [下载 v1.3.0 一键部署包](https://github.com/FurryMango/MultiCodexCursor/releases/download/v1.3.0/MultiCodexCursor-1.3.0-Setup.zip)
 
@@ -80,6 +80,21 @@ codex mcp get multi-codex-cursor --json
 - get_ui_tree(compact=true) 返回可用控件行。传入同一 state_id，使用 ["ref",编号] 调用支持 Invoke 的控件。身份变化时中止。minimal 保留验证证据，compact 增加动作名，debug 返回完整日志。失败时检查 stopped_at 和 operation_may_be_partial，勿自动重放。
 - inspect_frame 使用 include_image=true 和 auto_delta=true 自动跟踪已返回的图像。按 origin 与 client_per_pixel 拼接，reset 时替换整图。不要同时传 since。每 30 次或变化范围覆盖至少 75% 时刷新。固定区域可加 backend=wgc、watch=true 在通道空闲时预处理。watch=false 停止预处理，解绑清除缓存。OCR 按遮罩后的区域像素、位置和语言复用最近 8 条结果。adaptive=true 用观测间隔估计稳定期，重要操作另加明确后置条件。
 - performance 记录每个通道的字节、采样、命中和时间。端到端耗时应在客户端另计。后台视觉处理仍有开销，静态场景优先用 wait_for。
+
+## 后台聊天（1.3.2-dev 起）
+
+chat_control 每次执行一个动作。先绑定窗口，每次使用相同 agent_id 和新的 request_id。QQ 按以下次序操作。
+
+1. search 提供 query，读取匹配项。搜索框已有其他查询时停止。
+2. switch 提供 query、唯一的完整 result_name 和 title。title 是当前会话实际显示的标题，可能与搜索词不同。
+3. draft 提供 title 和单行 text。默认只写空白草稿。只有明确授权替换时才传入完整的 expected_draft。确认 verified 后再独立核对。
+4. send 需要明确授权、title、完整 text 和 confirm=true。只调用一次发送控件。invoked 代表调用，draft_cleared 代表编辑器已清空，均不能证明对方收到。检查最新的己方消息，结果不明确时不要重试。
+
+其他应用通过 search_selector、result_selector、header_selector、editor_selector、send_selector 映射相应控件，每个选择器使用精确 name 或 automation_id。标题必须可由 UIA 名称读取，编辑框需支持 ValuePattern，按钮需支持 Invoke。应用可能自行激活，前台变化会中止后续操作。独立操作通道只隔离不同的绑定窗口。
+
+## QQ 后台草稿（1.3.1-dev 起）
+
+使用包含 qq_chat 参数的新版 type_text。先核实绑定窗口、当前聊天标题和空草稿。把实际显示的完整标题传给 qq_chat，x、y 取编辑区内部坐标。仅支持已经在 QQ 内部获得焦点、可通过 UIA 和 MSAA 双重确认的空白编辑器。写入单行文字后回读，成功返回 verified=true 和 sent=false。不操作系统剪贴板。标题相同的联系人仍需人工区分，失败后先核对草稿，不自动重试。v1.3.0 部署包不含此功能。
 
 ## 后台输入兼容
 

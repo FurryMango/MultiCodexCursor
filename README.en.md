@@ -1,4 +1,4 @@
-# MultiCodexCursor 1.3.0
+# MultiCodexCursor 1.3.2-dev
 
 [简体中文](README.md) · **English** · [Download the v1.3.0 setup ZIP](https://github.com/FurryMango/MultiCodexCursor/releases/download/v1.3.0/MultiCodexCursor-1.3.0-Setup.zip)
 
@@ -80,6 +80,21 @@ Call execute_plan on an existing binding. Choose steps or a. Both forms use full
 - get_ui_tree(compact=true) returns enabled control rows. Pass the same state_id with ["ref",id] for Invoke-capable elements. Identity changes abort execution. minimal retains evidence, compact adds actions, debug returns full logs. Inspect stopped_at and operation_may_be_partial on errors. Never replay blindly.
 - inspect_frame with include_image=true and auto_delta=true tracks delivered images. Apply origin and client_per_pixel, replacing the image on reset. Omit since. Refresh occurs every 30 observations or at 75% bounding area. Use backend=wgc and watch=true to prepare a fixed region on idle lane ticks. watch=false stops preparation and unbinding clears caches. OCR retains up to eight results keyed by masked pixels, geometry and language. adaptive=true estimates stability from observed intervals. Verify important outcomes explicitly.
 - performance reports per-lane traffic, samples, hits and timing. Measure end-to-end latency on the client. Idle perception adds load. Prefer wait_for for static tasks.
+
+## Background chat (1.3.2-dev and later)
+
+Bind first. Each chat_control request performs one action with the same agent_id and a fresh request_id.
+
+1. search takes query. A different existing search blocks the operation.
+2. switch takes query, the exact unique result_name and the visible conversation title in title.
+3. draft takes title and single-line text. Require an empty editor unless explicitly authorized to replace an exact QQ expected_draft. Verify before sending.
+4. send requires explicit authorization, title, matching text and confirm=true. A single invocation and a cleared editor do not prove delivery. Check the newest outgoing message. Never retry an uncertain send.
+
+For other apps map search_selector, result_selector, header_selector, editor_selector and send_selector using exact UIA name or automation_id. The title needs a readable Name, fields need ValuePattern and buttons need Invoke. Some applications activate themselves. Foreground changes interrupt subsequent actions. Separate lanes operate on distinct bound windows.
+
+## Background QQ drafts (1.3.1-dev and later)
+
+Use type_text with qq_chat set to the exact visible title and x/y inside the already focused empty QQ editor. Verify the conversation independently, especially for duplicate display names. This path matches UIA and MSAA targets, writes one line, and checks the draft without touching the clipboard. Success returns verified=true and sent=false. Inspect the draft after any error before retrying. The v1.3.0 ZIP predates this feature.
 
 ## Background input compatibility
 
