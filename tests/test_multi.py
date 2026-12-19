@@ -72,6 +72,17 @@ async def run():
             await send("one","scroll",x=80,y=80,steps=1)
             await asyncio.sleep(3.2)
             assert not any(v["cursor_visible"] for v in await statuses())
+            # Policy and request ledgers are per lane, even in one process.
+            await send("two","bind",hwnd=windows[1],pid=os.getpid(),tray=False,background_policy="strict")
+            assert [s["input"]["background_policy"] for s in await statuses()]==["compatible","strict","compatible"]
+            posted,_,other=await asyncio.gather(
+                send("one","pointer",x=75,y=100,click=True,request_id="shared"),
+                send("two","pointer",True,x=75,y=100,click=True,request_id="shared"),
+                send("three","pointer",x=75,y=100,click=True,request_id="shared"))
+            assert all(v["transaction"]["dispatched"] for v in (posted,other))
+            await asyncio.sleep(.15)
+            assert not any(h==windows[1] and m==513 and l==(100<<16)+75 for h,m,l in events)
+            await asyncio.gather(*(send(i,"bind",hwnd=0,pid=0) for i in ids))
             print("PASS parallel drag, ownership, motion, hotspot, release, fade. Samples:",len(samples),
                 "cursor stable",len(set(v[:2] for v in samples))==1,"focus stable",len(set(v[2] for v in samples))==1)
         finally:

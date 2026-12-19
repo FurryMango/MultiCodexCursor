@@ -17,7 +17,7 @@ async def run():
         print(len(tools), sorted(tools))
         assert tools==set(("windows bind status screenshot get_ui_tree pointer scroll drag type_text key "
             "list_apps launch_app window_action get_related_windows get_window_state find_element get_text "
-            "invoke_element set_value perform_secondary_action wait_for pause resume list_agents capture_audio performance execute_plan inspect_frame run_policy chat_control").split())
+            "invoke_element set_value perform_secondary_action wait_for pause resume list_agents capture_audio performance execute_plan inspect_frame run_policy chat_control probe_capabilities").split())
         h=u.CreateWindowExW(0x08000080,"STATIC","MCC advanced test",0x80000000,30,30,420,210,None,None,None,None)
         edit=u.CreateWindowExW(0,"EDIT","initial",0x50800080,10,60,210,30,h,None,None,None)
         box=u.CreateWindowExW(0,"BUTTON","Toggle",0x50000003,10,10,210,40,h,None,None,None)
@@ -45,6 +45,24 @@ async def run():
             return json.loads(res.content[0].text)
         try:
             await send("bind",hwnd=h,pid=os.getpid(),tray=False,task="tests")
+            probe=await send("probe_capabilities")
+            assert probe["native_edit"] and probe["uia_value"] and probe["background_policy"]=="compatible"
+            await send("bind",hwnd=0,pid=0)
+            await send("bind",hwnd=h,pid=os.getpid(),tray=False,background_policy="strict")
+            assert (await send("status"))["input"]["background_policy"]=="strict"
+            blocked=json.loads(await send("pointer",True,x=355,y=155,click=True))
+            assert blocked["transaction"]["status"]=="blocked" and not blocked["transaction"]["dispatched"]
+            before=await send("find_element",control_type_id=50004)
+            args=dict(state_id=before["state_id"],element_id=before["matches"][0]["element_id"])
+            # A sibling repaints while the original edit and parent remain identical.
+            u.SetWindowTextW(box,"Other label")
+            updated=await send("set_value",**args,value="initial",expected_value="initial")
+            assert updated["transaction"]["locally_revalidated"] and updated["transaction"]["effect_verified"]
+            before=await send("find_element",control_type_id=50004)
+            args=dict(state_id=before["state_id"],element_id=before["matches"][0]["element_id"])
+            failure=json.loads(await send("set_value",True,**args,value="never",expected_value="wrong"))
+            assert not failure["transaction"]["dispatched"]
+            u.SetWindowTextW(box,"Toggle")
             await send("chat_control",True,action="send",request_id="no-confirm",title="test",text="123")
             await send("chat_control",True,action="search",request_id="no-selector",query="abc")
             # An independent native UIA client with no app-specific class names.
@@ -68,6 +86,7 @@ async def run():
             await chat("send","q6",True,**dict(dispatch,title="wrong"))
             result=await chat("send","q7",**dispatch)
             assert result["invoked"] and result["draft_cleared"],result
+            assert result["transaction"]["dispatch_count"]==1 and not result["transaction"]["retry_safe"]
             await chat("send","q7",True,**dispatch)
             assert sum(hwnd==h and msg==273 and wp==104 for hwnd,msg,wp in messages)==1
             testing_chat=False
