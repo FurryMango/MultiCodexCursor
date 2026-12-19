@@ -34,7 +34,8 @@ J toolsList(){
     add("launch_app","Launch a listed app ID or absolute EXE. The app may activate itself.",{{"app",s}},{"app"},true);
     add("bind","Bind hwnd/pid. Zero both to release. Default background. auto prefers UIA on element clicks. Explicit pseudo_focus sends temporary focus notifications. remember_mode caches an explicit preference for this executable/class in this server.",
         {{"hwnd",n},{"pid",n},{"color",s},{"task",s},{"tray",b},{"speed",speedSpec()},
-        {"input_mode",choice({"background","auto","pseudo_focus","accessibility"})},{"remember_mode",b}},{"hwnd","pid"});
+        {"background_policy",choice({"compatible","strict"})},{"input_mode",choice({"background","auto","pseudo_focus","accessibility"})},{"remember_mode",b}},{"hwnd","pid"});
+    add("probe_capabilities","Read-only per-window adapter, accessibility and input risk report. Optional visual_search checks only Weixin search hints.",{{"max_nodes",n},{"visual_search",b}});
     add("status","Check binding and input diagnostics including GUI focus HWNDs, effective route and foreground alert.");
     add("window_action","Background window management. Maximize fits work area. Close requires explicit confirmation.",
         {{"action",choice({"inspect","restore","minimize","maximize","move","resize","close"})},

@@ -104,6 +104,10 @@ struct Context {
         check(p && SUCCEEDED(e->get_CurrentIsEnabled(&enabled)) && enabled,"Invoke unavailable or disabled");
         guard();
         if(qq)return invokeQQ(*this,e);
+        if(bg::policy.strict){
+            adapterInvoke(e.Get());
+            return;
+        }
         if(auto button=native(e,L"Button")){
             auto parent=GetParent(button);
             check(focus::owned(parent) && IsWindowEnabled(button),"Invalid button parent");
@@ -124,6 +128,7 @@ void setValue(Context& c,Element e,const string& value){
     auto p=pattern<IUIAutomationValuePattern>(e.Get(),UIA_ValuePatternId);
     BOOL ro=TRUE;
     check(p && SUCCEEDED(p->get_CurrentIsReadOnly(&ro)) && !ro && valueOf(e).empty(),"Expected empty writable field");
+    if(bg::policy.strict){adapterWrite(e.Get(),value,"");return;}
     auto w=wide(value);
     c.guard();
     if(auto h=native(e,L"Edit")){

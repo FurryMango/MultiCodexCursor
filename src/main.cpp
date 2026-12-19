@@ -52,7 +52,7 @@ auto locate(int x,int y){
 #include <sstream>
 #include <deque>
 #include <condition_variable>
-constexpr char version[]="1.3.2-dev";
+constexpr char version[]="1.4.0-dev";
 wstring wide(const string& s){
     if(s.empty())return {};
     check(s.size()<=131072 && s.find('\0')==string::npos,"Invalid string");

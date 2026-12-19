@@ -149,6 +149,7 @@ J view(const string& name,const J& a){
 }
 
 #include "wait.hpp"
+#include "adapters.hpp"
 #include "chat.hpp"
 
 J agents(){
@@ -196,8 +197,12 @@ J bindWindow(const J& a){
     check(task.size()<=28,"Task label too long");
     auto color=a.value("color","0063de");
     check(color.size()==6 && color.find_first_not_of("0123456789abcdefABCDEF")==string::npos,"Invalid RGB color");
+    auto mode=a.value("background_policy","compatible");
+    check(mode=="compatible"||mode=="strict","Unknown background policy");
+    check(mode!="strict"||config.route!="pseudo_focus","Strict mode forbids focus notifications");
     runtime->release();
     session::stop();
+    bg::policy={};
     target={};focus::current()={};discard();
     if(!h && !pid){
         observation->clipboard.clear();
@@ -213,6 +218,9 @@ J bindWindow(const J& a){
     session::ctx->tray=a.value("tray",true);
     session::start(w);
     target=w;focus::current()=move(config);
+    bg::policy.profile=focus::current().profile;
+    bg::policy.strict=mode=="strict";
+    if(bg::policy.strict)session::ctx->watchForeground=true;
     if(a.value("remember_mode",false))focus::save();
     return "bound";
 }
@@ -229,6 +237,7 @@ void reserveRequest(const J& a,bool read=false,bool element=false){
     }
 }
 J call(const string& name,const J& a){
+    if(name=="probe_capabilities")return adapters::probe(a);
     if(name=="performance")return runtime->report();
     if(name=="windows")return windows();
     if(name=="list_apps")return listApps(a);

@@ -19,6 +19,8 @@ string classify(string exe,const string& cls){
     if(exe=="qq.exe")return "qq";
     if(exe=="wechat.exe"||exe=="weixin.exe")return "wechat";
     if(exe=="chrome.exe"||exe=="msedge.exe"||exe=="brave.exe")return "chromium";
+    if(exe=="cloudmusic.exe" || cls=="OrpheusBrowserHost")return "cloudmusic";
+    if(cls.rfind("Qt",0)==0)return "qt";
     if(cls.rfind("Chrome_WidgetWin_",0)==0)return "electron-compatible";
     return "generic";
 }
@@ -58,7 +60,7 @@ HWND owned(HWND h){
 J report(){
     GUITHREADINFO gui{sizeof(gui)};
     bool known=target.h && GetGUIThreadInfo(target.tid,&gui);
-    return {{"input_mode",current().requested},{"route",current().route},{"profile",current().profile},
+    return {{"background_policy",bg::policy.strict?"strict":"compatible"},{"last_risky_route",bg::policy.riskyAction},{"input_mode",current().requested},{"route",current().route},{"profile",current().profile},
         {"focus_scope",current().profile=="generic"?"pointer_and_keyboard":"keyboard"},
         {"failure",current().failure},{"cached",current().cached},{"last_method",current().last},{"diagnostic",current().diagnostic},
         {"pulses",current().pulses},{"control",uintptr_t(owned(current().control))},
@@ -68,7 +70,7 @@ J report(){
 }
 void arm(){
     auto& s=*session::ctx;
-    if(current().requested=="background")return;
+    if(!bg::policy.strict && current().requested=="background")return;
     check(s.monitorReady,"Foreground monitoring unavailable");
     check(!s.foregroundAlert,"Target took foreground; inspect and resume explicitly");
     s.watchForeground=true;

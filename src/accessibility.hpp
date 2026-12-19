@@ -193,6 +193,8 @@ int locateSame(const Elements& before,const Elements& now,int old){
     check(found>=0,"Element changed; observe again");
     return found;
 }
+J adapterInvoke(IUIAutomationElement* e);
+J adapterWrite(IUIAutomationElement* e,const string& value,const string& expected);
 J elementAction(const string& name,const J& a){
     int index=a.at("element_id").get<int>();
     check(index>=0 && index<(int)observation->elements.nodes.size(),"Observe the element first");
@@ -210,7 +212,8 @@ J elementAction(const string& name,const J& a){
         check(elementText(e.Get(),false,true)==a.at("expected_value"),"Original text changed");
     if(bg::action.revalidated && action=="set_value")
         check(a.contains("expected_value"),"Stale write requires expected_value");
-    if(action=="set_value"){
+    if(bg::policy.strict){
+        if(action=="set_value"){
             check(a.contains("expected_value"),"Pass expected_value in strict mode");
             auto result=adapterWrite(e.Get(),a.at("value"),a.at("expected_value"));
             result["element_id"]=index;
