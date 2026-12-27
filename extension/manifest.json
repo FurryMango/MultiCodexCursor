@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "MultiCodexCursor",
+  "version": "2.0.0",
+  "description": "Explicitly connect one ordinary web tab to a local MCC agent.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "nativeMessaging"
+  ],
+  "action": {
+    "default_popup": "pair.html"
+  },
+  "background": {
+    "service_worker": "worker.js"
+  }
+}
