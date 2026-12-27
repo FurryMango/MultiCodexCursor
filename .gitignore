@@ -13,6 +13,7 @@ CMakeUserPresets.json
 # Preserve the shipped executable and cursor assets.
 /bin/*
 !/bin/MultiCodexCursor.exe
+!/bin/MCCPanel.exe
 !/bin/cursor.png
 !/bin/cursor.ini
 

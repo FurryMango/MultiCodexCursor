@@ -11,7 +11,8 @@ $src=Join-Path $root "skills\$name"
 $dest=Join-Path $homeDir "skills\$name"
 $cli=(Get-Command codex.exe,codex.cmd -ErrorAction SilentlyContinue | Select-Object -First 1).Source
 if(!$cli){throw '请先安装 Codex CLI 并加入 PATH。'}
-foreach($file in @($exe,"$root\bin\cursor.ini","$root\bin\cursor.png","$src\SKILL.md","$src\agents\openai.yaml","$root\priority.md")){
+$panel=Join-Path $root 'bin\MCCPanel.exe'
+foreach($file in @($exe,$panel,"$root\panel\index.html","$root\panel\app.js","$root\panel\style.css","$root\bin\cursor.ini","$root\bin\cursor.png","$src\SKILL.md","$src\agents\openai.yaml","$root\priority.md")){
     if(!(Test-Path -LiteralPath $file -PathType Leaf)){throw "缺少文件 $file"}
 }
 # No window is bound during the probe.
@@ -21,10 +22,14 @@ $requests=@(
 '{"jsonrpc":"2.0","id":2,"method":"tools/list"}',
 '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"status","arguments":{"agent_id":"setup_check"}}}'
 )
-$reply=$requests | & $exe | ForEach-Object {ConvertFrom-Json -InputObject $_}
+$previousPanelOpt=$env:MCC_NO_PANEL
+try{
+    $env:MCC_NO_PANEL='1'
+    $reply=$requests | & $exe | ForEach-Object {ConvertFrom-Json -InputObject $_}
+}finally{$env:MCC_NO_PANEL=$previousPanelOpt}
 if($LASTEXITCODE -ne 0 -or $reply.Count -ne 3){throw 'MCP handshake failed'}
 $tools=($reply | Where-Object id -eq 2).result.tools
-foreach($tool in 'windows','bind','status','screenshot','get_ui_tree','pointer','scroll','drag','type_text','key','list_apps','launch_app','window_action','get_related_windows','get_window_state','find_element','get_text','invoke_element','set_value','perform_secondary_action','wait_for','pause','resume','list_agents','capture_audio','performance','execute_plan','inspect_frame','run_policy','chat_control','probe_capabilities'){
+foreach($tool in 'windows','bind','status','screenshot','get_ui_tree','pointer','scroll','drag','type_text','key','list_apps','launch_app','window_action','get_related_windows','get_window_state','find_element','get_text','invoke_element','set_value','perform_secondary_action','wait_for','pause','resume','list_agents','capture_audio','performance','execute_plan','inspect_frame','run_policy','chat_control','probe_capabilities','create_desktop','desktop_launch','close_desktop','set_mirror','mirror_status','open_panel','get_profiles','smart_action','watch_window','next_event','get_changes','stop_watch','list_operations','get_operation_status','cancel_task','start_recording','recording_preview','stop_recording','list_workflows','save_workflow','delete_workflow','run_workflow','resume_task','browser_tabs','browser_action','visual_state'){
     if(!($tools | Where-Object name -eq $tool).inputSchema.properties.agent_id){throw "Missing agent_id on $tool"}
 }
 $status=($reply | Where-Object id -eq 3).result.content[0].text | ConvertFrom-Json
@@ -92,5 +97,11 @@ if(!$active.Contains($block) -or [regex]::Matches($active,$pattern).Count -ne 1)
 Write-Host "Verified $exe"
 Write-Host "Skill $dest"
 Write-Host "Instructions $agents"
-if(!$CheckOnly){Write-Host 'Restart Codex to load the new MCP and skill.'}
+if(!$CheckOnly -and !$env:MCC_NO_PANEL){
+    Start-Process -FilePath $panel -WindowStyle Hidden
+    Start-Sleep -Milliseconds 450
+    & $panel --status
+    Write-Host 'Ctrl+Shift+Alt+C opens the local panel. Ctrl+Shift+Alt+X pauses all agents.'
+    Write-Host 'Restart Codex to load the new MCP and skill.'
+}
 
