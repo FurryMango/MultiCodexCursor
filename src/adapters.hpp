@@ -49,7 +49,7 @@ void checkField(IAccessible* field,VARIANT self,const string& expected){
 J qtSearchHint(){
     if(target.width<360 || target.height<240 || isCloaked(target.h))return nullptr;
     J info=J::object();
-    auto patch=vision::observe({{"backend","wgc"},{"region",{{"x",87},{"y",39},{"width",92},{"height",32}}}},info);
+    auto patch=vision::observe({{"backend","wgc"},{"region",{{"x",0},{"y",0},{"width",min<LONG>(target.width/2,MulDiv(380,describe(target.h).value("dpi",96),96))},{"height",min<LONG>(target.height/3,MulDiv(104,describe(target.h).value("dpi",96),96))}}}},info);
     for(int pass=0;pass<2;pass++){
         if(pass)for(auto& pixel:patch.pixels){
             int level=((pixel>>16)&255)+((pixel>>8)&255)+(pixel&255);
