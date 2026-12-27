@@ -10,14 +10,14 @@ from mcp.client.stdio import stdio_client
 from test_mcp import server_path, u
 
 async def run():
-    params=StdioServerParameters(command=str(server_path()),args=[])
+    params=StdioServerParameters(command=str(server_path()),args=[],env={k:v for k,v in os.environ.items() if k in ("MCC_HOME","MCC_NO_PANEL")})
     async with stdio_client(params) as (r,s), ClientSession(r,s) as client:
         print((await client.initialize()).serverInfo)
         tools={t.name for t in (await client.list_tools()).tools}
         print(len(tools), sorted(tools))
         assert tools==set(("windows bind status screenshot get_ui_tree pointer scroll drag type_text key "
             "list_apps launch_app window_action get_related_windows get_window_state find_element get_text "
-            "invoke_element set_value perform_secondary_action wait_for pause resume list_agents capture_audio performance execute_plan inspect_frame run_policy chat_control probe_capabilities").split())
+            "invoke_element set_value perform_secondary_action wait_for pause resume list_agents capture_audio performance execute_plan inspect_frame run_policy chat_control probe_capabilities create_desktop desktop_launch close_desktop set_mirror mirror_status open_panel get_profiles smart_action watch_window next_event get_changes stop_watch list_operations get_operation_status cancel_task start_recording recording_preview stop_recording list_workflows save_workflow delete_workflow run_workflow resume_task browser_tabs browser_action visual_state").split())
         h=u.CreateWindowExW(0x08000080,"STATIC","MCC advanced test",0x80000000,30,30,420,210,None,None,None,None)
         edit=u.CreateWindowExW(0,"EDIT","initial",0x50800080,10,60,210,30,h,None,None,None)
         box=u.CreateWindowExW(0,"BUTTON","Toggle",0x50000003,10,10,210,40,h,None,None,None)

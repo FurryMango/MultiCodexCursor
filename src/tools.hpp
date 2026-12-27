@@ -33,7 +33,7 @@ J toolsList(){
     add("list_apps","Installed apps from shell:AppsFolder. Counts cover launches by this server only.",{{"query",s}});
     add("launch_app","Launch a listed app ID or absolute EXE. The app may activate itself.",{{"app",s}},{"app"},true);
     add("bind","Bind hwnd/pid. Zero both to release. Default background. auto prefers UIA on element clicks. Explicit pseudo_focus sends temporary focus notifications. remember_mode caches an explicit preference for this executable/class in this server.",
-        {{"hwnd",n},{"pid",n},{"color",s},{"task",s},{"tray",b},{"speed",speedSpec()},
+        {{"hwnd",n},{"pid",n},{"color",s},{"task",s},{"mirror",choice({"hidden","preview","window","pip"})},{"slot",n},{"mirror_backend",choice({"auto","print"})},{"queue_ms",n},{"priority",n},{"tray",b},{"speed",speedSpec()},
         {"background_policy",choice({"compatible","strict"})},{"input_mode",choice({"background","auto","pseudo_focus","accessibility"})},{"remember_mode",b}},{"hwnd","pid"});
     add("probe_capabilities","Read-only per-window adapter, accessibility and input risk report. Optional visual_search checks only Weixin search hints.",{{"max_nodes",n},{"visual_search",b}});
     add("status","Check binding and input diagnostics including GUI focus HWNDs, effective route and foreground alert.");
@@ -122,6 +122,40 @@ J toolsList(){
     add("resume","Resume this binding or clear the global pause. Independent user protection remains.",{{"all",b}});
     add("capture_audio","Only with explicit permission: record bound process tree playback for 100-10000 ms as WAV. Never microphone or whole desktop.",
         {{"duration_ms",n},{"confirm",b}},{"duration_ms","confirm"});
+    add("create_desktop","Create an independent Windows desktop on a fresh agent. Never switches the physical desktop. Same account, not a security boundary.");
+    add("desktop_launch","Launch fixture, edge, chrome or an enrolled app. Browsers request guest + sync off. Choose demo=true for the local counter or specify an authorized URL. Profiles are temporary unless keep_profile.",{{"app",s},{"confirm",b},{"demo",b},{"url",s},{"keep_profile",b}},{"app","confirm"});
+    add("close_desktop","End all private job processes including unsaved work. Requires explicit permission.",{{"confirm",b}},{"confirm"});
+    add("mirror_status","Read private mirror mode, capture rate, frame availability, takeover and input counters.");
+    add("set_mirror","Display only this isolated binding. Takeover can only be started in the native UI.",
+        {{"mode",choice({"hidden","preview","window","pip"})},{"slot",n},{"topmost",b},{"click_through",b}},{"mode"});
+    add("open_panel","Open the authenticated local control panel in your browser.");
+    add("get_profiles","Read version-specific local app statistics, not text or window titles.");
+    add("smart_action","Use unique selector, profile and preconditions for one mutation. Never replay a partial action.",
+        {{"selector",objectSpec(filter)},{"intent",choice({"click","fill"})},{"value",s},{"expected_value",s},{"preview",b},{"require",test}},{"selector","intent","request_id"},true);
+    add("watch_window","Subscribe to title, dialogs and accessibility hints. Optional tree and masked region frame sampling.",
+        {{"frames",b},{"elements",b},{"rgb",s},{"tolerance",n},{"region",region},{"backend",wait["backend"]},{"interval_ms",n}});
+    add("next_event","Wait locally and consume one change.",{{"timeout_ms",n}});
+    add("get_changes","Drain up to 128 pending changes and report dropped count.");
+    add("stop_watch","Unsubscribe from the current watch.");
+    add("list_operations","Bounded persistent action receipts for this agent.",{{"limit",n}});
+    for(string name:{"get_operation_status","cancel_task"})add(name,"Inspect a receipt or cancel a matching in-flight operation. Never undoes actions.",{{"operation_id",s}},{"operation_id"});
+    add("start_recording","Only with explicit user consent. Capture up to 64 in-client left click positions, never keys.",{{"confirm",b}},{"confirm"});
+    add("recording_preview","Preview recorded clicks locally.");
+    add("stop_recording","Stop and return editable steps. Does not execute or save.");
+    add("list_workflows","List user-saved workflow templates.");
+    add("save_workflow","Save a named sequence for the current app version and geometry. Parameterize text as dollar-brace names.",
+        {{"name",s},{"steps",{{"type","array"},{"items",objectSpec(step,{"action"})}}},{"confirm",b}},{"name","steps","confirm"});
+    add("delete_workflow","Delete a saved local template.",{{"name",s},{"confirm",b}},{"name","confirm"});
+    for(string name:{"run_workflow","resume_task"}){
+        J spec={{"name",s},{"request_id",s},{"confirm",b},{"preview",b},{"parameters",{{"type","object"},{"additionalProperties",s}}}};
+        J req=J::array({"name","request_id"});if(name=="resume_task"){spec["operation_id"]=s;req.push_back("operation_id");}
+        add(name,"Preview or run a confirmed guarded template. Resume only a matching paused checkpoint with explicit next precondition.",spec,req);
+    }
+    add("browser_tabs","List tabs explicitly paired to this lane through the extension.");
+    add("browser_action","Read, click, fill or wait for a unique CSS selector in a user-paired tab. Only ordinary form fields.",
+        {{"tab",s},{"action",choice({"read","table","click","fill","wait"})},{"selector",s},{"expected_value",s},{"value",s},{"timeout_ms",n},{"request_id",s}},{"tab","action","selector","request_id"});
+    add("visual_state","Local masked region classifier and progress estimate. Confirm before learning a named icon or state.",
+        {{"mode",choice({"classify","learn","forget","progress"})},{"region",region},{"label",s},{"rgb",s},{"confirm",b},{"backend",wait["backend"]},{"tolerance",n}},{"mode","region"});
     add("list_agents","List bound agents and resource usage for this server.");
     return J{{"tools",move(tools)}};
 }

@@ -10,7 +10,7 @@ from test_mcp import server_path, state, u
 
 
 async def test():
-    params = StdioServerParameters(command=str(server_path()), args=[])
+    params = StdioServerParameters(command=str(server_path()), args=[],env={k:v for k,v in os.environ.items() if k in ("MCC_HOME","MCC_NO_PANEL")})
     async with stdio_client(params) as (r, s), ClientSession(r, s) as client:
         await client.initialize()
         windows, events, samples = [], [], []

@@ -59,7 +59,7 @@ if(BUILD_TESTING)
   add_test(NAME lifecycle COMMAND Python3::Interpreter -B
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lifecycle.py" "$<TARGET_FILE:test_control>")
   set_tests_properties(lifecycle PROPERTIES RUN_SERIAL TRUE TIMEOUT 45)
-  foreach(test IN ITEMS mcp multi advanced realtime)
+  foreach(test IN ITEMS mcp multi advanced realtime workspace bridge)
     add_test(NAME ${test} COMMAND Python3::Interpreter -B
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_${test}.py" "$<TARGET_FILE:MultiCodexCursor>")
     set_tests_properties(${test} PROPERTIES RUN_SERIAL TRUE TIMEOUT 120)

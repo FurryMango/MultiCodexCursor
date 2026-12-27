@@ -52,7 +52,7 @@ auto locate(int x,int y){
 #include <sstream>
 #include <deque>
 #include <condition_variable>
-constexpr char version[]="1.4.0";
+constexpr char version[]="2.0.0-mirror.2";
 wstring wide(const string& s){
     if(s.empty())return {};
     check(s.size()<=131072 && s.find('\0')==string::npos,"Invalid string");
@@ -69,6 +69,7 @@ string narrow(const wstring& s){
 }
 #include "local.hpp"
 #include "desktop.hpp"
+#include "mirror_link.hpp"
 string processPath(DWORD);
 string appName(DWORD pid){
     auto s=filesystem::path(wide(processPath(pid))).filename().u8string();
@@ -178,7 +179,7 @@ J tool(string name,string desc,J props,J required){
 }
 #include "plan.hpp"
 #include "tools.hpp"
-J dispatch(const J& msg){
+J coreDispatch(const J& msg){
     string method=msg.at("method");
     if(method=="initialize"){
         string v=msg.at("params").at("protocolVersion");
@@ -247,6 +248,7 @@ J dispatch(const J& msg){
     }
     throw runtime_error("Method not found");
 }
+#include "automation.hpp"
 mutex outputLock;
 void sendReply(const J& j){
     auto line=j.dump(-1,' ',false,J::error_handler_t::replace);
@@ -273,9 +275,13 @@ struct Lane {
     deque<Job> pending;
     session::State binding;
     J runningId;
-    bool closing=false,busy=false,bound=false;
+    bool closing=false,busy=false,bound=false;atomic<bool> isolated{false},retired{false};
     thread worker;
-    explicit Lane(string id):worker([this,id]{
+    explicit Lane(string id,bool privateLane):isolated(privateLane),worker([this,id,privateLane]{
+        automation::Context laneMemory;automation::lane=&laneMemory;
+        workspace::Desktop desktop(privateLane);workspace::space=&desktop;
+        binding.desktop=desktop.handle;
+        for(int i=0;i<4;i++)binding.commands[i]=CreateEventW(nullptr,FALSE,FALSE,local::eventName(local::account(id)+"-"+to_string(i)).c_str());
         session::ctx=&binding;
         currentId=&id;
         binding.id=id;
@@ -290,15 +296,17 @@ struct Lane {
         unique_lock<mutex> lock(m);
         for(;;){
             auto ready=[&]{return closing || !pending.empty();};
-            while((rt.video.stream || rt.watching()) && !cv.wait_for(lock,chrono::milliseconds(rt.watching()?rt.interval:250),ready)){
+            while((target.h || rt.video.stream || rt.watching() || automation::active()) && !cv.wait_for(lock,chrono::milliseconds(rt.watching()?rt.interval:250),ready)){
                 lock.unlock();
+                try{automation::tick();}catch(...){binding.pause();}
+
                 if(!binding.frame || session::paused() || !identity(target) || IsIconic(target.h) ||
                    !IsWindowVisible(target.h)){
                     rt.video.stream.reset();
                     rt.interval=500;
                 }else if(rt.watching())vision::prepare();
 
-                lock.lock();
+                lock.lock();bound=target.h!=nullptr;
             }
             cv.wait(lock,ready);
             if(pending.empty()) break;
@@ -311,7 +319,7 @@ struct Lane {
             rt.queued=job.ahead;
             rt.times["queue"].add(elapsedMs(job.enqueued));
             auto name=msg.at("params").at("name");
-            if(job.cancelled || (job.epoch!=binding.userEpoch && (name=="chat_control" || name=="execute_plan" || name=="run_policy" ||
+            if(job.cancelled || (job.epoch!=binding.userEpoch && (name=="bind" || name=="close_desktop" || name=="desktop_launch" || name=="set_mirror" || name=="smart_action" || name=="run_workflow" || name=="resume_task" || name=="browser_action" || name=="chat_control" || name=="execute_plan" || name=="run_policy" ||
                name=="pointer" || name=="key" || name=="type_text" || name=="drag" || name=="scroll" ||
                name=="invoke_element" || name=="set_value" || name=="perform_secondary_action" || name=="window_action"))){
                 sendReply({{"jsonrpc","2.0"},{"id",runningId},{"result",plans::response(
@@ -319,19 +327,22 @@ struct Lane {
                      {"transaction",{{"status","not_dispatched"},{"dispatched",false},{"effect_verified",false},
                           {"foreground_changed",binding.foregroundAlert.load()},{"retry_safe",false},{"dispatch_count",0}}}},nullptr,true)}});
             }else{Timing timing{"request"};respond(msg);}
+            if(desktop.closing){isolated=false;retired=true;}
             lock.lock();
             busy=false;bound=target.h!=nullptr;
         }
         lock.unlock();
+        automation::cleanup();
         discard();
         rt.release();runtime=nullptr;
         session::stop();
         observation=nullptr;focus::lane=nullptr;
         }
+        for(auto h:binding.commands)if(h)CloseHandle(h);
         session::ctx=nullptr;
         if(SUCCEEDED(hr)) RoUninitialize();
     }){}
-    bool idle(){lock_guard<mutex> lock(m);return !busy && !bound && pending.empty();}
+    bool idle(){lock_guard<mutex> lock(m);return !isolated && !busy && !bound && pending.empty();}
     void submit(const J& msg,size_t bytes){
         lock_guard<mutex> lock(m);
         check(pending.size()<64,"Agent queue full");
@@ -357,7 +368,12 @@ struct Lane {
         worker.join();
     }
 };
-int main(){
+int main(int argc,char** argv){
+    if(argc>1&&string(argv[1])=="--fixture")return workspace::fixture();
+#ifndef MCC_TEST_CONTROL
+    local::panel();
+#endif
+    mirror::primary=GetThreadDesktop(GetCurrentThreadId());
     if(FAILED(CoInitializeEx(nullptr,COINIT_MULTITHREADED))) return 2;
     using Dpi=BOOL(WINAPI*)(HANDLE);
     auto dpi=reinterpret_cast<Dpi>(GetProcAddress(GetModuleHandleW(L"user32.dll"),"SetProcessDpiAwarenessContext"));
@@ -388,14 +404,15 @@ int main(){
                 id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")==string::npos,
                 "Invalid agent_id");
             for(auto i=lanes.begin();i!=lanes.end();){
-                if(i->first!=id && i->second->idle()) i=lanes.erase(i);
+                if((i->first!=id || i->second->retired || msg["params"]["name"]=="create_desktop") && i->second->idle()) i=lanes.erase(i);
                 else ++i;
             }
             if(!lanes.count(id)){
                 check(lanes.size()<16,"16 active agents; release unused bindings");
-                lanes.emplace(id,make_unique<Lane>(id));
+                lanes.emplace(id,make_unique<Lane>(id,msg["params"]["name"]=="create_desktop"));
             }
             // Preempt a long-running wait or drag before queuing the acknowledgement.
+            if(msg["params"].at("name")=="cancel_task")automation::cancel(args,id);
             if(msg["params"].at("name")=="pause"){
                 if(args.value("all",false))SetEvent(session::emergency);
                 else{

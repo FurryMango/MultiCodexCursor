@@ -10,7 +10,7 @@ from test_mcp import server_path, state, u
 
 async def run():
     exe=server_path()
-    params=StdioServerParameters(command=str(exe),args=[])
+    params=StdioServerParameters(command=str(exe),args=[],env={k:v for k,v in os.environ.items() if k in ("MCC_HOME","MCC_NO_PANEL")})
     async with stdio_client(params) as (r,s), ClientSession(r,s) as client:
         await client.initialize()
         assert all("agent_id" in t.inputSchema["properties"] for t in (await client.list_tools()).tools)
@@ -83,6 +83,19 @@ async def run():
             await asyncio.sleep(.15)
             assert not any(h==windows[1] and m==513 and l==(100<<16)+75 for h,m,l in events)
             await asyncio.gather(*(send(i,"bind",hwnd=0,pid=0) for i in ids))
+            await send("one","bind",hwnd=windows[0],pid=os.getpid())
+            waiting=[]
+            for agent,priority in (("low",1),("high",8)):
+                waiting.append(asyncio.create_task(send(agent,"bind",hwnd=windows[0],pid=os.getpid(),queue_ms=4000,priority=priority)))
+                await asyncio.sleep(.15)
+            assert not any(job.done() for job in waiting)
+            await send("one","bind",hwnd=0,pid=0)
+            await asyncio.wait_for(waiting[1],2)
+            assert not waiting[0].done()
+            await send("high","bind",hwnd=0,pid=0)
+            await asyncio.wait_for(waiting[0],2)
+            await send("low","bind",hwnd=0,pid=0)
+            print("PASS priority queue and exclusive handoff")
             print("PASS parallel drag, ownership, motion, hotspot, release, fade. Samples:",len(samples),
                 "cursor stable",len(set(v[:2] for v in samples))==1,"focus stable",len(set(v[2] for v in samples))==1)
         finally:

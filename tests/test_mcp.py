@@ -39,7 +39,7 @@ def server_path():
 
 async def test():
     exe = server_path()
-    params = StdioServerParameters(command=str(exe),args=[])
+    params = StdioServerParameters(command=str(exe),args=[],env={k:v for k,v in os.environ.items() if k in ("MCC_HOME","MCC_NO_PANEL")})
     async with stdio_client(params) as (r,s), ClientSession(r,s) as client:
         print((await client.initialize()).serverInfo)
         names={t.name for t in (await client.list_tools()).tools}
