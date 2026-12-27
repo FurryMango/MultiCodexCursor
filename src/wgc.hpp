@@ -135,12 +135,9 @@ struct Stream {
         registered=SUCCEEDED(pool->Add(arrival.Get(),&token));
         return registered && SUCCEEDED(session->StartCapture());
     }
-    bool download(Frame* frame){
-        pixels.resize(size_t(w)*h*4);
-        BYTE* out=pixels.data();
+    bool extract(Frame* frame,ComPtr<ID3D11Texture2D>& texture,D3D11_BOX& region){
         ComPtr<IInspectable> surface;
         ComPtr<Surface> access;
-        ComPtr<ID3D11Texture2D> texture;
         SIZE actual{};
         if(FAILED(frame->ContentSize(&actual)) || actual.cx!=size.cx || actual.cy!=size.cy ||
            FAILED(frame->GetSurface(&surface)) ||
@@ -155,12 +152,20 @@ struct Stream {
         if(!ClientToScreen(hwnd,&origin))return false;
         int x=origin.x-bounds.left,y=origin.y-bounds.top;
         if(x<0||y<0||x+w>size.cx||y+h>size.cy)return false;
+        region={UINT(x),UINT(y),0,UINT(x+w),UINT(y+h),1};
+        return true;
+    }
+    bool download(Frame* frame){
+        pixels.resize(size_t(w)*h*4);
+        BYTE* out=pixels.data();
+        ComPtr<ID3D11Texture2D> texture;
+        D3D11_BOX region{};
+        if(!extract(frame,texture,region))return false;
         D3D11_TEXTURE2D_DESC desc{};
         texture->GetDesc(&desc);
         desc.Width=w;desc.Height=h;desc.Usage=D3D11_USAGE_STAGING;
         desc.BindFlags=desc.MiscFlags=0;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
         if(!staging && FAILED(device->CreateTexture2D(&desc,nullptr,&staging)))return false;
-        D3D11_BOX region{UINT(x),UINT(y),0,UINT(x+w),UINT(y+h),1};
         context->CopySubresourceRegion(staging.Get(),0,0,0,0,texture.Get(),0,&region);
         D3D11_MAPPED_SUBRESOURCE mapped{};
         if(FAILED(context->Map(staging.Get(),0,D3D11_MAP_READ,0,&mapped)))return false;
@@ -168,8 +173,7 @@ struct Stream {
         context->Unmap(staging.Get(),0);
         return true;
     }
-    bool read(BYTE* out,bool& cached){
-        ComPtr<Frame> frame;
+    bool take(ComPtr<Frame>& frame){
         auto end=GetTickCount64()+650;
         for(;;){
             {
@@ -186,6 +190,11 @@ struct Stream {
             session::checkRun();
             WaitForSingleObject(arrival->signals->frame,20);
         }
+        return true;
+    }
+    bool read(BYTE* out,bool& cached){
+        ComPtr<Frame> frame;
+        if(!take(frame))return false;
         if(frame){
             Close close{frame.Get()};
             if(!download(frame.Get()))return false;

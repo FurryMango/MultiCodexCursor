@@ -28,7 +28,7 @@ struct UIEvents {
     Element root;
     ComPtr<UIListener> listener;
     bool structure=false,properties=false;
-    void subscribe(){
+    void subscribe(bool masksOnly=false){
         if(listener)return;
         listener.Attach(new UIListener);
         if(FAILED(CoCreateInstance(__uuidof(CUIAutomation),nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&api))) ||
@@ -36,8 +36,10 @@ struct UIEvents {
         PROPERTYID props[]={UIA_IsEnabledPropertyId,UIA_HasKeyboardFocusPropertyId,UIA_NamePropertyId,
             UIA_ValueValuePropertyId,UIA_BoundingRectanglePropertyId,UIA_IsOffscreenPropertyId,UIA_ToggleToggleStatePropertyId};
         structure=SUCCEEDED(api->AddStructureChangedEventHandler(root.Get(),TreeScope_SubTree,nullptr,listener.Get()));
+        PROPERTYID privacy[]={UIA_IsPasswordPropertyId,UIA_BoundingRectanglePropertyId,
+            UIA_IsOffscreenPropertyId,UIA_HasKeyboardFocusPropertyId};
         properties=SUCCEEDED(api->AddPropertyChangedEventHandlerNativeArray(root.Get(),TreeScope_SubTree,nullptr,
-            listener.Get(),props,int(size(props))));
+            listener.Get(),masksOnly?privacy:props,masksOnly?int(size(privacy)):int(size(props))));
     }
     ~UIEvents(){
         if(properties)api->RemovePropertyChangedEventHandler(root.Get(),listener.Get());
