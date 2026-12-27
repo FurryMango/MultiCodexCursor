@@ -1,10 +1,22 @@
-# MultiCodexCursor 1.4.0
+# MultiCodexCursor 2.0.0-mirror.2
 
 **简体中文** · [English](README.en.md) · [下载 v1.4.0 一键部署包](https://github.com/FurryMango/MultiCodexCursor/releases/download/v1.4.0/MultiCodexCursor-1.4.0-Setup.zip)
 
 Windows x64 的后台窗口操作服务，使用 C++17、Win32、GDI+ 和 MCP stdio。让 Codex 在指定窗口中点击、拖动、输入、读取控件并验证结果，同时尽量让你继续使用真实鼠标。不同代理可以并行操作不同窗口。
 
 ![透明光标与蓝色光晕](bin/cursor.png)
+
+## 本地控制面板与独立桌面
+
+本目录为 2.0 开发版，顶部链接仍指向已发布的 v1.4.0。要使用新功能，请使用当前源码目录内的部署脚本和程序。
+
+- **Ctrl + Shift + Alt + C** 打开本机浏览器面板。默认跟随 Codex 外观。可查看实时代理、窗口和最近操作，按代理暂停、恢复、解绑，调整速度、颜色、权限和截图遮挡。
+- **Ctrl + Shift + Alt + X** 紧急暂停所有代理。面板跟随安装或 MCP 启动，仅监听本机。关闭页面后快捷键仍有效。
+- 新增按应用版本学习输入方式、事件订阅、操作回执、工作流录制与恢复、浏览器标签授权、局部视觉状态识别和独立 Windows Desktop。独立桌面仍共享账户和文件权限。浏览器扩展需单独加载和授权。
+- **实时镜像**。给独立 Desktop 上的绑定指定 `mirror="window"`，用 `slot=0` 和 `slot=1` 左右排列。显示区默认按源窗口客户区 1∶1 映射。点顶部百分比切换 100%、75% 和 50%，空间不足时等比缩小。面板也支持只预览、画中画、置顶、鼠标穿透和隐藏。画面来自绑定窗口的客户区。浏览器默认请求访客模式并禁用同步，使用独立临时配置。
+- **镜像性能**。独立采集、隐私检查、键鼠处理和光标绘制。支持 WGC 客户区 GPU 裁剪、PrintWindow 到 DXGI 表面、D3D11 共享纹理和 CPU 回退。面板中的 FPS 指窗口采集速率。复测方法见 [性能与测量](docs/control-center.md#性能与测量)。
+- **用户接管**。在原生镜像点“接管”，等显示“你在操作”再点目标控件。仅当前代理暂停。在镜像中点“交还 AI”或按 Esc 交回。切到其他窗口会停止转发并暂停，恢复后代理需重新观察。详见 [操作、键盘支持范围和复测步骤](docs/control-center.md#实时镜像与接管)。
+- 参阅 [控制面板、完整新增工具和更新回滚说明](docs/control-center.md)。诊断命令为 <code>bin\MCCPanel.exe --status</code>。
 
 ## 快速部署
 
@@ -85,7 +97,7 @@ codex mcp get multi-codex-cursor --json
 
 [查看八款 Windows 应用的实测结果与复测条件](docs/background-compatibility.md)
 
-本分支有 31 个工具。绑定时指定 `background_policy="strict"`，再调用 `probe_capabilities`。各代理各自绑定，旧客户端省略时沿用 `compatible`。严格模式拒绝主动伪焦点、启动程序、未验证的自绘窗口按键与坐标点击。应用仍可能自行激活，监控发现目标进入前台就暂停，不抢回焦点。
+本开发版有 57 个工具。绑定时指定 `background_policy="strict"`，再调用 `probe_capabilities`。各代理各自绑定，旧客户端省略时沿用 `compatible`。严格模式拒绝主动伪焦点、启动程序、未验证的自绘窗口按键与坐标点击。应用仍可能自行激活，监控发现目标进入前台就暂停，不抢回焦点。
 
 - Win32 编辑框使用 WM_SETTEXT，标准按钮用父窗口命令。严格模式下 set_value 同时传入 expected_value 和 value。其他区域变化后，必须能重新确认原控件、原父级、可见属性和位置，过期的 state_id 仍会拒绝。
 - Chromium、Electron 和网易云音乐使用渲染器 MSAA 和 UIA 双重核对。首次探测控件树可能尚未加载，可稍后再做只读探测。若没有可见渲染器，不自动退回高风险输入。

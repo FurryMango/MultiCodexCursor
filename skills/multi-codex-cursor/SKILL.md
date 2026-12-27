@@ -5,6 +5,17 @@ description: Windows 桌面界面操作首选。用户要求控制应用、点�
 
 # MultiCodexCursor
 
+## 本地控制和独立桌面（2.0 开发版）
+
+- 先核实 tools/list 和 status。可以提示用户按 Ctrl+Shift+Alt+C 打开本机面板，Ctrl+Shift+Alt+X 全部暂停。只有用户要求打开时才调用 open_panel。
+- 窗口忙时，先释放原绑定，按需用 bind 的 queue_ms 和 priority 排队。优先严格后台、明确 selector、smart_action 和 expected_value。watch_window 后用 next_event / get_changes 等待并在结束时 stop_watch。visual_state 只提供提示。
+- 经授权使用独立环境时，在新的独立 agent_id 上 create_desktop → desktop_launch → windows → bind。只用确认的应用，弹窗用 get_related_windows 核实。结束时解绑，只有确定无未保存内容且获准时才 close_desktop。独立桌面共享本机账户和文件权限，禁止把它当安全沙箱。
+- 浏览器 DOM 只用 browser_tabs 返回的用户主动配对标签。禁止读取凭证、认证码及未授权的数据。标签变更或前台冲突时停止。
+- 独立 Desktop 的 Chrome 和 Edge 默认请求访客模式并禁用同步，使用全新临时配置。仅访问获准的 url。演示用 demo=true 本地计数页，不用真实用户资料。无明确保留要求时省略 keep_profile，结束检查 profile_cleanup_ok。
+- 用户需要看独立窗口时在 bind 传 mirror=window，不同窗口分配不同 slot，0 左 1 右。set_mirror 可调整 hidden、preview、window、pip、topmost、click_through。用 mirror_status 核实 frame_available 与 draws。接管只在本机镜像由用户发起。takeover 时停止操作并等待交还，禁止恢复、抢占或关闭用户正在控制的桌面。交还后重新检查 status 与实际页面，重新获取控件和状态，禁止盲目重放。
+- 测量镜像性能时区分采集 frames、画面变化 distinct_frames、原生提交 video_draws 和光标重绘 cursor_draws，结合 backend、transport 和 full_readbacks 说明实际路径。不能把窗口重绘次数当作网页帧率。未经明确授权不执行接管测试。
+- 只在明确授权后录制点击。模板参数代替文本，先 preview 再确认，核实应用、目标与每步前后条件。查询 list_operations 或 get_operation_status 处理断线。uncertain / dispatched 不得重发，resume_task 只用于匹配的 paused 检查点。不得通过更改权限绕过面板的暂停或确认。
+
 优先用后台窗口消息操作 Windows 应用。遵守用户指定的工具、已授权的操作范围和更高优先级的工具要求。专用 API 能直接完成的非界面任务可直接使用。
 
 ## 1.4 严格后台模式

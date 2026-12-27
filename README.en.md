@@ -1,6 +1,18 @@
-# MultiCodexCursor 1.4.0
+# MultiCodexCursor 2.0.0-mirror.2
 
 [简体中文](README.md) · **English** · [Download the v1.4.0 setup ZIP](https://github.com/FurryMango/MultiCodexCursor/releases/download/v1.4.0/MultiCodexCursor-1.4.0-Setup.zip)
+
+**This source tree contains the 2.0 development build.** The release link above still points to the published 1.4.0 ZIP. Use the installer and executables from this checkout for the following features.
+
+- **Ctrl + Shift + Alt + C** opens the authenticated loopback dashboard. **Ctrl + Shift + Alt + X** pauses all agents. The dashboard starts with the installer or MCP server and tracks supported Codex Desktop appearance settings, falling back to the system theme.
+- Manage independent agents, inspect receipts and P95 latency, pause, resume or release windows. Set per-app permissions, masking rectangles and per-agent limits. Recent operation metadata stays in LocalAppData. Confirmed deliveries and uncertain outcomes remain distinct.
+- Use smart_action with unique selectors and expected values, watch_window with next_event / get_changes / stop_watch, or visual_state for a small local nearest-neighbor icon model and horizontal progress estimates. Use start_recording only with consent. Click recordings never collect keystrokes. Preview parameterized workflows before running. Only guarded, paused checkpoints are resumable.
+- create_desktop starts a private Windows desktop on a fresh agent. desktop_launch supports fixture, chrome, edge and explicitly enrolled executables. Check related dialogs if a window is disabled. This desktop shares the current account, files and clipboard. Closing the job or disconnecting the server can discard unsaved work.
+- On a private desktop bind with `mirror="window"` and `slot=0` (left) or `slot=1` (right). The viewer starts at one physical pixel per source client pixel when room permits. Click its percentage to cycle through 100%, 75% and 50%. Use `set_mirror` for hidden, preview, window or pip mode, optional topmost and click-through. `mirror_status` reports capture rate, renderer, takeover and input counters. The dashboard shows a read-only, masked live preview. Private Chrome and Edge use fresh temporary profiles with `--guest --disable-sync`. Set `keep_profile=true` only for an explicitly requested diagnostic.
+- Capture, pointer redraws, private input and privacy checks run independently. The renderer consumes D3D11 keyed shared textures from cropped WGC frames or a GDI-compatible DXGI surface. A reused CPU bitmap handles incompatible drivers and click-through windows. Capture rate, changing frames and presentations have separate counters. The paired loopback benchmark is in `tests/mirror_bench.py`.
+- Click **接管** in the native viewer and wait for **你在操作**. Only the selected agent stops. Click a control to forward pointer events, basic text and navigation keys. Use **交还 AI** or Esc in the focused mirror to hand back. Losing focus pauses the agent. Reobserve the target before continuing. No system input injection or desktop switching. Apps can ignore posted messages, and secure controls, raw input, IME composition and global shortcuts are outside this mode.
+- Load the extension folder manually. Register the resulting ID with install-browser.ps1 -Browser Edge -ExtensionId ID (or Chrome). Pair one ordinary page at a time, switch it to the background, then use browser_tabs and browser_action. Navigation revokes access.
+- The update.ps1 commands Check, Stage, Apply, Rollback and Profiles support stable/preview releases, required trusted SHA-256 values and optional pinned detached CMS signatures. Stop clients and exit the dashboard before replacing the runtime. See the [full control center guide in Chinese](docs/control-center.md).
 
 MultiCodexCursor lets Codex inspect and operate Windows apps while you keep using your mouse. Each agent gets a virtual pointer and can work in its own window. The C++17 server uses Win32 window messages, GDI+ overlays and MCP over stdio. Apps may still take focus or ignore background input.
 
@@ -85,7 +97,7 @@ Call execute_plan on an existing binding. Choose steps or a. Both forms use full
 
 [Eight-app Windows compatibility results and test conditions (Chinese)](docs/background-compatibility.md)
 
-This branch exposes 31 tools. Bind each agent separately with `background_policy="strict"`, then call `probe_capabilities`. Older clients default to `compatible`. Strict mode rejects pseudo-focus, launching apps and unverified keyboard or pointer routes on custom windows. Applications can still activate themselves. A monitored takeover pauses the binding without reclaiming focus.
+This development build exposes 57 tools. Bind each agent separately with `background_policy="strict"`, then call `probe_capabilities`. Older clients default to `compatible`. Strict mode rejects pseudo-focus, launching apps and unverified keyboard or pointer routes on custom windows. Applications can still activate themselves. A monitored takeover pauses the binding without reclaiming focus.
 
 - Native Edit and push buttons use WM_SETTEXT and parent commands. Pass both expected_value and value to set_value. Unrelated changes can be tolerated only when control identity, parent, attributes and geometry still match. Expired snapshots remain invalid.
 - Chromium, Electron and CloudMusic use matching renderer MSAA and UIA controls. Repeat read-only discovery if the tree is still loading. Missing renderer support never triggers a fallback click in strict mode.
