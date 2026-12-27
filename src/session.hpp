@@ -1,4 +1,5 @@
 #include <cmath>
+#include <vector>
 #pragma once
 #include <atomic>
 #include <thread>
@@ -46,7 +47,8 @@ Speed speedOf(const string& name){
 struct State {
     shared_ptr<Signals> signals=make_shared<Signals>();
     Speed speed=Speed::smooth;
-    atomic<bool> monitorReady{false};
+    atomic<bool> monitorReady{false},layoutMonitor{false};
+    atomic<uint64_t> layoutRevision{0};
     atomic<bool> watchForeground{false},foregroundAlert{false};
     atomic<uint64_t> userEpoch{0};
     atomic<bool> shutdown{false},cancel{false};
@@ -69,7 +71,16 @@ struct State {
     atomic<DWORD> coords{0};
     string id;
     wstring task;
-    DWORD color=0x0063de;
+    atomic<DWORD> color{0x0063de};
+    HDESK desktop=nullptr;
+    atomic<bool> captureClicks{false},panelStop{false};
+    vector<POINT> clicks;
+    mutex clickLock;
+    HANDLE commands[4]={};
+    atomic<bool> takeover{false},recheck{false};
+    mutex actionGate;
+    HANDLE operationCancel=nullptr; // lane thread only
+    DWORD paintedColor=0;
     bool paintedPause=false;
     bool tray=false;
     mutex buttonLock;
@@ -136,9 +147,11 @@ bool userActive(){
     DWORD stamp=ctx->last.load();
     return ctx->watched.h && ((stamp && DWORD(GetTickCount()-stamp)<quietMs) || held());
 }
-bool paused(){return stopped() || ctx->manual || userActive();}
+bool paused(){return stopped() || ctx->manual || ctx->takeover || userActive();}
 void checkRun(){
     check(!ctx->shutdown,"Server closing");
+    check(!ctx->takeover,"User operating isolated mirror");
+    if(ctx->operationCancel && WaitForSingleObject(ctx->operationCancel,0)==WAIT_OBJECT_0)ctx->cancel=true;
     check(!ctx->cancel,"Request cancelled");
     if(ctx->inPlan){
         check(ctx->planEpoch==ctx->userEpoch,"User intervened; inspect before continuing");
@@ -156,7 +169,7 @@ void guard(){
 }
 
 // A short tap or wheel event can end between two MCP calls. Only remember
-// the timestamp. Never retain key codes, text, coordinates or device IDs.
+// timestamps. Only opt-in recording retains in-client left clicks. Never store keys.
 void observe(HRAWINPUT handle){
     RAWINPUTHEADER header{};
     UINT size=sizeof(header);
@@ -167,15 +180,27 @@ void observe(HRAWINPUT handle){
         RAWINPUT raw{};
         size=sizeof(raw);
         if(GetRawInputData(handle,RID_INPUT,&raw,&size,sizeof(header))==UINT(-1)) return;
-        if(raw.data.mouse.usButtonFlags && same(mouseRecipient())) ctx->touch();
+        if(raw.data.mouse.usButtonFlags && same(mouseRecipient())){
+            ctx->touch();
+            if(ctx->captureClicks && (raw.data.mouse.usButtonFlags&RI_MOUSE_LEFT_BUTTON_DOWN)){
+                POINT pt{};RECT r{};
+                if(GetCursorPos(&pt)&&ScreenToClient(ctx->watched.h,&pt)&&GetClientRect(ctx->watched.h,&r)&&PtInRect(&r,pt)){
+                    lock_guard<mutex> g(ctx->clickLock);
+                    if(ctx->captureClicks && ctx->clicks.size()<64)ctx->clicks.push_back(pt);
+                }
+            }
+        }
     }
 }
 
 // The indicator owns a message loop, as required for out-of-context WinEvents.
-void CALLBACK onChange(HWINEVENTHOOK,DWORD,HWND h,LONG,LONG,DWORD,DWORD){
+void CALLBACK onChange(HWINEVENTHOOK,DWORD event,HWND h,LONG object,LONG,DWORD,DWORD){
     auto root=ctx->watched.h;
-    if(h && root && (h==root || IsChild(root,h) || GetWindow(h,GW_OWNER)==root))
+    if(h && root && (h==root || IsChild(root,h) || GetWindow(h,GW_OWNER)==root)){
+        if(ctx->desktop&&object!=OBJID_CURSOR&&event!=EVENT_OBJECT_NAMECHANGE&&event!=EVENT_OBJECT_VALUECHANGE)
+            ++ctx->layoutRevision;
         ctx->signals->changed();
+    }
 }
 bool drawFrame(HWND hwnd,RECT r,int dpi,HDC print=nullptr){
     using namespace Gdiplus;
@@ -246,7 +271,7 @@ bool drawFrame(HWND hwnd,RECT r,int dpi,HDC print=nullptr){
             }
             GraphicsPath pill;
             rounded(pill,0);
-            DWORD rgb=ctx->paintedPause?0x566677:ctx->color;
+            DWORD rgb=ctx->paintedPause?0x566677:ctx->color.load();
             SolidBrush blue(Color(250,(rgb>>16)&255,(rgb>>8)&255,rgb&255)),white(Color(255,255,255,255));
             g.FillPath(&blue,&pill);
             Pen outline(Color(225,146,204,255),1.4f*unit);
@@ -406,7 +431,8 @@ void refresh(HWND h){
     GetWindowRect(h,&old);
     bool pause=paused();
 
-    bool changed=ctx->paintedPause!=pause || ctx->paintedAudio!=ctx->recording;
+    bool changed=ctx->paintedPause!=pause || ctx->paintedAudio!=ctx->recording || ctx->paintedColor!=ctx->color;
+    ctx->paintedColor=ctx->color.load();
     ctx->paintedAudio=ctx->recording;
     ctx->paintedPause=pause;
     bool redraw=changed || !ctx->visible || !EqualRect(&old,&r) || ctx->dpi!=nextDpi;
@@ -446,7 +472,7 @@ void run(std::promise<bool> ready){
     if(ok){
         lock_guard<mutex> lock(inputLock);
         ctx->frame=h;
-        ok=route(h);
+        ok=ctx->desktop || route(h);
         if(ok) listeners.insert(ctx);
     }
     if(ok){
@@ -460,8 +486,11 @@ void run(std::promise<bool> ready){
     icon.uCallbackMessage=trayMsg;
     lstrcpynW(icon.szTip,ctx->title.c_str(),128);
     if(ok && ctx->tray)Shell_NotifyIconW(NIM_ADD,&icon);
-    auto events=ok?SetWinEventHook(EVENT_OBJECT_CREATE,EVENT_OBJECT_VALUECHANGE,nullptr,onChange,
-        ctx->watched.pid,0,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS):nullptr;
+    // The indicator already runs on the target desktop. Include renderer child
+    // processes only there and filter to the bound subtree in onChange.
+    auto events=ok?SetWinEventHook(EVENT_OBJECT_CREATE,ctx->desktop?EVENT_OBJECT_END:EVENT_OBJECT_VALUECHANGE,nullptr,onChange,
+        ctx->desktop?0:ctx->watched.pid,0,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS):nullptr;
+    ctx->layoutMonitor=events!=nullptr;
     auto foreground=ok?SetWinEventHook(EVENT_SYSTEM_FOREGROUND,EVENT_SYSTEM_FOREGROUND,nullptr,
         [](HWINEVENTHOOK,DWORD,HWND win,LONG,LONG,DWORD,DWORD){
             onForeground(win);
@@ -471,15 +500,27 @@ void run(std::promise<bool> ready){
     if(ok){
         MSG msg{};
         while(GetMessageW(&msg,nullptr,0,0)>0){
-            if(msg.message==WM_TIMER){refresh(h);animate(h);}
+            if(msg.message==WM_TIMER){
+                for(int i=0;i<4;i++)if(ctx->commands[i] && WaitForSingleObject(ctx->commands[i],0)==WAIT_OBJECT_0){
+                    if(i==0 || i==2){ctx->pause();++ctx->userEpoch;if(i==2)ctx->panelStop=true;}
+                    if(i==1&&(!ctx->watchForeground||!foregroundTarget(GetForegroundWindow()))){ctx->foregroundAlert=false;ctx->manual=false;}
+                    if(i==3){ctx->cancel=true;++ctx->userEpoch;ctx->interrupt();}
+                }
+                refresh(h);animate(h);
+            }
             else DispatchMessageW(&msg);
         }
     }
     {
         lock_guard<mutex> lock(inputLock);
-        if(listeners.erase(ctx)) route(listeners.empty()?nullptr:(*listeners.begin())->frame.load());
+        if(listeners.erase(ctx)&&!ctx->desktop){
+            HWND other=nullptr;
+            for(auto s:listeners)if(!s->desktop){other=s->frame.load();break;}
+            route(other);
+        }
     }
     if(foreground)UnhookWinEvent(foreground);
+    ctx->layoutMonitor=false;
     if(events)UnhookWinEvent(events);
     ctx->interrupt();
     if(ctx->tray)Shell_NotifyIconW(NIM_DELETE,&icon);
@@ -501,7 +542,9 @@ void stop(){
     }
     if(ctx->lease){CloseHandle(ctx->lease);ctx->lease=nullptr;}
     ctx->monitorReady=false;ctx->watchForeground=false;ctx->foregroundAlert=false;
-    ctx->watched={};
+    ctx->watched={};ctx->captureClicks=false;
+    {lock_guard<mutex> g(ctx->clickLock);ctx->clicks.clear();}
+    ctx->panelStop=false;
     ctx->manual=false;
     ctx->coords=0;
     ctx->paintedPause=false;
@@ -521,7 +564,7 @@ void start(Window w){
     ctx->watched=w;
     std::promise<bool> signal;
     auto ready=signal.get_future();
-    ctx->worker=std::thread([state=ctx](promise<bool> p){ctx=state;run(move(p));},move(signal));
+    ctx->worker=std::thread([state=ctx](promise<bool> p){ctx=state;if(state->desktop&&!SetThreadDesktop(state->desktop)){p.set_value(false);return;}run(move(p));},move(signal));
     if(!ready.get()){stop();throw runtime_error("Cannot start binding indicator");}
 }
 }

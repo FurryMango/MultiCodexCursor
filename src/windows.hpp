@@ -36,7 +36,7 @@ J windows(bool related=false){
     J out=J::array();
     if(related)check(identity(target),"Target closed");
     struct Context{bool related;J* result;} context{related,&out};
-    EnumWindows([](HWND h,LPARAM p)->BOOL{
+    EnumDesktopWindows(GetThreadDesktop(GetCurrentThreadId()),[](HWND h,LPARAM p)->BOOL{
         auto& c=*(Context*)p;
         DWORD pid=0;
         DWORD tid=GetWindowThreadProcessId(h,&pid);

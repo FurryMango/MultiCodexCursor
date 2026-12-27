@@ -64,7 +64,7 @@ J passwordMasks(){
     int count=0;
     POINT pt{};
     check(SUCCEEDED(fields->get_Length(&count)) && ClientToScreen(target.h,&pt),"Cannot locate password fields");
-    J masks=J::array();
+    J masks=privacyMasks();
     for(int i=0;i<count;++i){
         Element field;RECT r{};
         check(SUCCEEDED(fields->GetElement(i,&field)) && field && SUCCEEDED(field->get_CachedBoundingRectangle(&r)),
@@ -117,7 +117,7 @@ J view(const string& name,const J& a){
         metadata["state_id"]=observation->snapshot;
     }
     if(capture){
-        J masks=redact?passwordMasks():J::array();
+        J masks=redact?passwordMasks():privacyMasks();
         auto image=screenshot(a,masks);
         metadata["screenshot"]=observation->image;
         metadata["screenshot"]["id"]=observation->snapshot;
@@ -136,7 +136,7 @@ J view(const string& name,const J& a){
                 auto next=inspect(HWND(uintptr_t(item["hwnd"].get<uint64_t>())));
                 check(next.pid==saved.pid,"Related window changed");
                 target=next;
-                auto image=screenshot(J::object(),redact?passwordMasks():J::array());
+                auto image=screenshot(J::object(),redact?passwordMasks():privacyMasks());
                 item["image_index"]=content.size();
                 content.push_back(move(image));
             }catch(const exception& e){item["error"]=e.what();}

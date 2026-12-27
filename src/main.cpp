@@ -67,6 +67,15 @@ string narrow(const wstring& s){
     WideCharToMultiByte(CP_UTF8,0,s.data(),(int)s.size(),out.data(),(int)out.size(),nullptr,nullptr);
     return out;
 }
+#include "local.hpp"
+#include "desktop.hpp"
+string processPath(DWORD);
+string appName(DWORD pid){
+    auto s=filesystem::path(wide(processPath(pid))).filename().u8string();
+    for(auto& c:s)c=char(tolower((unsigned char)c));
+    return s.empty()?"unknown":s;
+}
+J privacyMasks(){return local::masks(appName(target.pid));}
 #include "inspect.hpp"
 LRESULT CALLBACK paint(HWND h,UINT m,WPARAM wp,LPARAM lp){
     if(m==WM_NCHITTEST) return HTTRANSPARENT;
@@ -112,7 +121,7 @@ bool drawPointer(HWND h,int x,int y,BYTE opacity,float scale){
             g.DrawImage(&image,0,0,int(w*scale+.5f),int(ht*scale+.5f));
             g.ResetTransform();
             auto& state=*session::ctx;
-            auto rgb=state.color;
+            auto rgb=state.color.load();
             if(rgb!=0x0063de){
                 for(int r=12;r<=32;r+=4){
                     SolidBrush tint(Color(12,(rgb>>16)&255,(rgb>>8)&255,rgb&255));

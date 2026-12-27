@@ -7,8 +7,14 @@ double elapsedMs(Clock::time_point begin){
 struct Samples {
     double total=0,peak=0,last=0;
     uint64_t count=0;
-    void add(double ms){++count;last=ms;total+=ms;peak=max(peak,ms);}
-    J report()const{return {{"count",count},{"mean_ms",total/max<uint64_t>(1,count)},{"max_ms",peak},{"last_ms",last},{"total_ms",total}};}
+    deque<double> recent;
+    double pct(double fraction)const{
+        if(recent.empty())return 0;
+        auto v=recent;auto i=size_t(ceil(v.size()*fraction))-1;
+        nth_element(v.begin(),v.begin()+i,v.end());return v[i];
+    }
+    void add(double ms){recent.push_back(ms);if(recent.size()>256)recent.pop_front();++count;last=ms;total+=ms;peak=max(peak,ms);}
+    J report()const{return {{"p50_ms",pct(.5)},{"p95_ms",pct(.95)},{"p99_ms",pct(.99)},{"count",count},{"mean_ms",total/max<uint64_t>(1,count)},{"max_ms",peak},{"last_ms",last},{"total_ms",total}};}
 };
 struct Patch {
     int x=0,y=0,w=0,h=0;
