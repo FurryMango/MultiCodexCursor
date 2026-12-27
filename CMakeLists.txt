@@ -26,6 +26,13 @@ add_custom_target(cursor_assets
           "${asset_dir}"
   VERBATIM)
 add_dependencies(MultiCodexCursor cursor_assets)
+mcc_target(MCCPanel src/panel.cpp)
+target_link_libraries(MCCPanel PRIVATE ws2_32)
+set_target_properties(MCCPanel PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${asset_dir}")
+add_custom_target(panel_assets
+  COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/panel" "${asset_dir}/panel")
+add_dependencies(MCCPanel panel_assets)
+
 option(BUILD_TESTING "Build native tests and run Windows MCP integration tests" OFF)
 if(BUILD_TESTING)
   enable_testing()

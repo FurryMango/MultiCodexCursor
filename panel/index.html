@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MultiCodexCursor</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M5 3L28 18L17 20L11 30Z' fill='%234697ff' stroke='white' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script>
+</head>
+<body>
+<aside>
+ <div class="brand"><svg width="28" height="28" viewBox="0 0 32 32"><path d="M11 3l17 12-8 2-4 8Z" fill="var(--accent)" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/><path d="M4 7l17 12-8 2-4 8Z" fill="var(--ink)" stroke="var(--side)" stroke-width="2.3" stroke-linejoin="round"/></svg>MultiCodexCursor</div>
+ <nav></nav>
+ <div id="running"></div>
+ <footer><button data-nav="settings" id="settings"></button><div id="connection">连接本地服务…</div></footer>
+</aside>
+<main>
+ <header><button class="square" id="fold" aria-label="切换侧栏"></button><b id="crumb"></b><div class="right"><span id="keys"></span><button id="panic" disabled></button></div></header>
+ <article><div id="body"></div></article>
+</main>
+<dialog><div id="modal"></div></dialog>
+<div role="status" id="toast" hidden></div>
+</body></html>
