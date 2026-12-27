@@ -1,8 +1,8 @@
-# MultiCodexCursor 2.0.0-mirror.2
+# MultiCodexCursor 2.0.0
 
-[简体中文](README.md) · **English** · [Download the v1.4.0 setup ZIP](https://github.com/FurryMango/MultiCodexCursor/releases/download/v1.4.0/MultiCodexCursor-1.4.0-Setup.zip)
+[简体中文](README.md) · **English** · [Download the v2.0.0 setup ZIP](https://github.com/FurryMango/MultiCodexCursor/releases/download/v2.0.0/MultiCodexCursor-2.0.0-Setup.zip)
 
-**This source tree contains the 2.0 development build.** The release link above still points to the published 1.4.0 ZIP. Use the installer and executables from this checkout for the following features.
+The v2.0.0 setup ZIP includes 57 MCP tools, a local dashboard and live mirrors for private desktops. Extract it, double-click **register.cmd**, then restart Codex.
 
 - **Ctrl + Shift + Alt + C** opens the authenticated loopback dashboard. **Ctrl + Shift + Alt + X** pauses all agents. The dashboard starts with the installer or MCP server and tracks supported Codex Desktop appearance settings, falling back to the system theme.
 - Manage independent agents, inspect receipts and P95 latency, pause, resume or release windows. Set per-app permissions, masking rectangles and per-agent limits. Recent operation metadata stays in LocalAppData. Confirmed deliveries and uncertain outcomes remain distinct.
@@ -93,11 +93,11 @@ Call execute_plan on an existing binding. Choose steps or a. Both forms use full
 - inspect_frame with include_image=true and auto_delta=true tracks delivered images. Apply origin and client_per_pixel, replacing the image on reset. Omit since. Refresh occurs every 30 observations or at 75% bounding area. Use backend=wgc and watch=true to prepare a fixed region on idle lane ticks. watch=false stops preparation and unbinding clears caches. OCR retains up to eight results keyed by masked pixels, geometry and language. adaptive=true estimates stability from observed intervals. Verify important outcomes explicitly.
 - performance reports per-lane traffic, samples, hits and timing. Measure end-to-end latency on the client. Idle perception adds load. Prefer wait_for for static tasks.
 
-## Strict background mode (1.4.0)
+## Strict background mode
 
 [Eight-app Windows compatibility results and test conditions (Chinese)](docs/background-compatibility.md)
 
-This development build exposes 57 tools. Bind each agent separately with `background_policy="strict"`, then call `probe_capabilities`. Older clients default to `compatible`. Strict mode rejects pseudo-focus, launching apps and unverified keyboard or pointer routes on custom windows. Applications can still activate themselves. A monitored takeover pauses the binding without reclaiming focus.
+Bind each agent separately with `background_policy="strict"`, then call `probe_capabilities`. Older clients default to `compatible`. Strict mode rejects pseudo-focus, launching apps and unverified keyboard or pointer routes on custom windows. Applications can still activate themselves. A monitored takeover pauses the binding without reclaiming focus.
 
 - Native Edit and push buttons use WM_SETTEXT and parent commands. Pass both expected_value and value to set_value. Unrelated changes can be tolerated only when control identity, parent, attributes and geometry still match. Expired snapshots remain invalid.
 - Chromium, Electron and CloudMusic use matching renderer MSAA and UIA controls. Repeat read-only discovery if the tree is still loading. Missing renderer support never triggers a fallback click in strict mode.
@@ -127,7 +127,7 @@ pseudo_focus posts WM_SETFOCUS to a control and attempts a matching WM_KILLFOCUS
 
 ## Local visual decisions
 
-The v1.4.0 setup ZIP includes 31 tools. After installation, verify that a new session lists `run_policy`. Calibrate client coordinates and colors with inspect_frame. This read-only example waits for blue.
+After installation, verify that a new session lists `run_policy`. Calibrate client coordinates and colors with inspect_frame. This read-only example waits for blue.
 
 ```json
 {

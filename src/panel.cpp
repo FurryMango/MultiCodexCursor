@@ -66,7 +66,7 @@ J snapshot(){
     return {{"agents",a},{"resources",resources(a)},{"settings",local::settings()},{"profiles",local::read("profiles")},
         {"operations",logs},{"templates",local::read("workflows")},{"appearance",appearance::current()},
         {"hotkey",string(1,letter)},{"registered",registered},{"panicKey",panicKey},
-        {"paused",WaitForSingleObject(panicEvent,0)==WAIT_OBJECT_0},{"version","2.0.0-mirror.2"}};
+        {"paused",WaitForSingleObject(panicEvent,0)==WAIT_OBJECT_0},{"version","2.0.0"}};
 }
 J update(const J& j){
     string op=j.at("op");

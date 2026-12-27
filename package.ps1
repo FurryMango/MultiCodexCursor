@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([ValidatePattern('^[A-Za-z0-9.-]+$')][string]$Version='2.0.0-mirror.2')
+param([ValidatePattern('^[A-Za-z0-9.-]+$')][string]$Version='2.0.0')
 $ErrorActionPreference='Stop'
 $root=$PSScriptRoot
 $dir=Join-Path $root 'build'

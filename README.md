@@ -1,6 +1,6 @@
-# MultiCodexCursor 2.0.0-mirror.2
+# MultiCodexCursor 2.0.0
 
-**简体中文** · [English](README.en.md) · [下载 v1.4.0 一键部署包](https://github.com/FurryMango/MultiCodexCursor/releases/download/v1.4.0/MultiCodexCursor-1.4.0-Setup.zip)
+**简体中文** · [English](README.en.md) · [下载 v2.0.0 一键部署包](https://github.com/FurryMango/MultiCodexCursor/releases/download/v2.0.0/MultiCodexCursor-2.0.0-Setup.zip)
 
 Windows x64 的后台窗口操作服务，使用 C++17、Win32、GDI+ 和 MCP stdio。让 Codex 在指定窗口中点击、拖动、输入、读取控件并验证结果，同时尽量让你继续使用真实鼠标。不同代理可以并行操作不同窗口。
 
@@ -8,7 +8,7 @@ Windows x64 的后台窗口操作服务，使用 C++17、Win32、GDI+ 和 MCP st
 
 ## 本地控制面板与独立桌面
 
-本目录为 2.0 开发版，顶部链接仍指向已发布的 v1.4.0。要使用新功能，请使用当前源码目录内的部署脚本和程序。
+v2.0.0 一键部署包包含 57 个 MCP 工具、本地控制面板和独立桌面镜像。解压后双击 **register.cmd**，再重启 Codex。
 
 - **Ctrl + Shift + Alt + C** 打开本机浏览器面板。默认跟随 Codex 外观。可查看实时代理、窗口和最近操作，按代理暂停、恢复、解绑，调整速度、颜色、权限和截图遮挡。
 - **Ctrl + Shift + Alt + X** 紧急暂停所有代理。面板跟随安装或 MCP 启动，仅监听本机。关闭页面后快捷键仍有效。
@@ -93,11 +93,11 @@ codex mcp get multi-codex-cursor --json
 - inspect_frame 使用 include_image=true 和 auto_delta=true 自动跟踪已返回的图像。按 origin 与 client_per_pixel 拼接，reset 时替换整图。不要同时传 since。每 30 次或变化范围覆盖至少 75% 时刷新。固定区域可加 backend=wgc、watch=true 在通道空闲时预处理。watch=false 停止预处理，解绑清除缓存。OCR 按遮罩后的区域像素、位置和语言复用最近 8 条结果。adaptive=true 用观测间隔估计稳定期，重要操作另加明确后置条件。
 - performance 记录每个通道的字节、采样、命中和时间。端到端耗时应在客户端另计。后台视觉处理仍有开销，静态场景优先用 wait_for。
 
-## 严格后台模式（1.4.0）
+## 严格后台模式
 
 [查看八款 Windows 应用的实测结果与复测条件](docs/background-compatibility.md)
 
-本开发版有 57 个工具。绑定时指定 `background_policy="strict"`，再调用 `probe_capabilities`。各代理各自绑定，旧客户端省略时沿用 `compatible`。严格模式拒绝主动伪焦点、启动程序、未验证的自绘窗口按键与坐标点击。应用仍可能自行激活，监控发现目标进入前台就暂停，不抢回焦点。
+绑定时指定 `background_policy="strict"`，再调用 `probe_capabilities`。各代理各自绑定，旧客户端省略时沿用 `compatible`。严格模式拒绝主动伪焦点、启动程序、未验证的自绘窗口按键与坐标点击。应用仍可能自行激活，监控发现目标进入前台就暂停，不抢回焦点。
 
 - Win32 编辑框使用 WM_SETTEXT，标准按钮用父窗口命令。严格模式下 set_value 同时传入 expected_value 和 value。其他区域变化后，必须能重新确认原控件、原父级、可见属性和位置，过期的 state_id 仍会拒绝。
 - Chromium、Electron 和网易云音乐使用渲染器 MSAA 和 UIA 双重核对。首次探测控件树可能尚未加载，可稍后再做只读探测。若没有可见渲染器，不自动退回高风险输入。
@@ -134,7 +134,7 @@ status.input 报告实际路径 last_method、目标线程 focus、active、care
 
 ## 本地视觉决策
 
-v1.4.0 部署包提供 31 个工具。安装后在新会话中确认工具列表含 `run_policy`。以下只读示例等待指定像素接近蓝色。先用 `inspect_frame` 标定目标客户区及 RGB，按次更换 request_id。
+安装后在新会话中确认工具列表含 `run_policy`。以下只读示例等待指定像素接近蓝色。先用 `inspect_frame` 标定目标客户区及 RGB，按次更换 request_id。
 
 ```json
 {

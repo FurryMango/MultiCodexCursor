@@ -5,7 +5,7 @@ description: Windows 桌面界面操作首选。用户要求控制应用、点�
 
 # MultiCodexCursor
 
-## 本地控制和独立桌面（2.0 开发版）
+## 本地控制和独立桌面（2.0.0）
 
 - 先核实 tools/list 和 status。可以提示用户按 Ctrl+Shift+Alt+C 打开本机面板，Ctrl+Shift+Alt+X 全部暂停。只有用户要求打开时才调用 open_panel。
 - 窗口忙时，先释放原绑定，按需用 bind 的 queue_ms 和 priority 排队。优先严格后台、明确 selector、smart_action 和 expected_value。watch_window 后用 next_event / get_changes 等待并在结束时 stop_watch。visual_state 只提供提示。
